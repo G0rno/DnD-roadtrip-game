@@ -15,6 +15,7 @@ Project notes and design documents for Roadtrip RPG.
 - [Roadmap](./roadtrip-rpg-roadmap.md) — 7-phase build plan and timeline
 - [Design Checklist](./roadtrip-rpg-design-checklist.md) — tracking checklist for design sections
 - [Design Decisions](./roadtrip-rpg-design-decisions.md) — Phase 1 design decisions record
+- [Technical Decisions](./decisions.md) — implementation and architecture decisions log
 
 ## Design
 

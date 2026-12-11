@@ -2,7 +2,7 @@
 type: note
 project: roadtrip-rpg
 status: active
-updated: 2026-10-20
+updated: 2026-12-11
 ---
 
 # Roadtrip RPG: Roadmap
@@ -47,9 +47,9 @@ Worked through [[roadtrip-rpg-design-checklist]] section by section; decisions l
 
 ## Phase 3: Art and world map (week 3)
 
-Next. Battle sprites and region backdrops were done early with the combat scene rebuild (2026-10-20).
-- [ ] Character portraits and item icons (hero and enemy sprites done: 0x72 DungeonTileset II, CC0; item icons still emoji)
-- [ ] Procedural world map: region-and-path nodes, fog of war, a marker per player for split-party play
+Done 2026-12-11 (PR #1, verified with unit tests and live Chrome landscape playtest).
+- [x] Character portraits and item icons (framed class portraits + offline inline SVG icons for weapons, armor, trinkets, consumables, and map nodes)
+- [x] Procedural world map: branching 11-column act DAG, fog of war (2 steps base, +1 Elf, 1 in Frozen North blizzard), day/night cycle, and per-player markers for split-party play
 
 
 ## Phase 4: AI Game Master (week 4)

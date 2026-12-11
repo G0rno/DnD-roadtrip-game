@@ -2,7 +2,7 @@
 type: state
 project: roadtrip-rpg
 status: active
-updated: 2026-10-24
+updated: 2026-12-11
 ---
 
 # Roadtrip RPG: State
@@ -11,7 +11,7 @@ updated: 2026-10-24
 A 2-player co-op, D&D-style game for the iPad, played during the Dec–Jan road trip from Seattle to Québec (about 100 hours of driving). An AI acts as the Game Master. Every run should be different.
 
 ## Status
-Phases 1, 2, 4 and 5 done (2026-10-20). Deployed at https://g0rno.github.io/DnD-roadtrip-game/. Built so far: rules engine, playtest 1 fixes, sprite battle scene, AI Game Master, voice narration and car mode ([[roadtrip-rpg-phase5-build]]). The AI and voices were tested only with stand-ins in a browser; the next real run on the iPad is the live test. Next build phase: Phase 3 (map).
+Phases 1, 2, 3, 4 and 5 done (Phase 3 merged 2026-12-11). Deployed at https://g0rno.github.io/DnD-roadtrip-game/. Built so far: rules engine, playtest 1 fixes, sprite battle scene, procedural world map with fog of war and split-party markers, offline SVG item icons and framed hero portraits, AI Game Master, voice narration and car mode ([[roadtrip-rpg-phase5-build]]). The AI and voices were tested only with stand-ins in a browser; the next real run on the iPad is the live test. Next build phase: Phase 6 (content, companions, unlocks).
 
 ## Decisions
 Current key decisions. The full Phase 1 record is in [[roadtrip-rpg-design-decisions]].
@@ -45,8 +45,8 @@ Current key decisions. The full Phase 1 record is in [[roadtrip-rpg-design-decis
 ## Next steps
 Repo: https://github.com/G0rno/DnD-roadtrip-game (public). Every push to main runs the tests and deploys to GitHub Pages.
 1. Gabriel: download Enhanced/Premium voices on the iPad, enter the API key (dedicated key, low credits, spending limit), play a run with sound: story quality, voices, pacing, cost.
-2. Phase 3: procedural world map (replaces the path picker) and item icons.
-3. Phase 6 (content, companions, unlocks), then Phase 7 (playtests and balance).
+2. Phase 6: content tables (enemies, remaining signature legendaries, events, companions), meta-progression unlocks, and campaign generator.
+3. Phase 7: playtests and balance.
 
 ## Related notes
 - Plan: [[roadtrip-rpg-architecture]], [[roadtrip-rpg-roadmap]], [[roadtrip-rpg-design-checklist]], [[roadtrip-rpg-design-decisions]]
