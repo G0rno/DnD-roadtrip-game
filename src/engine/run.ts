@@ -1,5 +1,9 @@
 import type {
+  ActiveCompanion,
   BagEntry,
+  CampaignSetup,
+  ChallengeModId,
+  CompanionTemplateId,
   ConsumableId,
   ConsumableStack,
   CurseId,
@@ -34,9 +38,12 @@ import {
 } from './character';
 import { xpToNext } from './data/characters';
 import { REGIONS, REGION_IDS } from './data/enemies';
+import { COMPANIONS, COMPANION_IDS } from './data/companions';
 import { BAG_SIZE, BELT_SIZE, CONSUMABLES, CONSUMABLE_IDS, STACK_MAX } from './data/items';
 import { CURSES, CURSE_IDS } from './data/statuses';
 import { EVENTS } from './data/events';
+import { generateCampaign } from './campaign';
+import { challengeScoreMultiplier } from './meta';
 import {
   canUpgrade,
   forgeRerollCost,
@@ -80,6 +87,7 @@ export function pickRegions(r: Rng): string[] {
 }
 
 export function newRun(slot: number, seed = newSeed(), narrate = false): Run {
+  const campaign = generateCampaign(seed);
   const run: Run = {
     version: RUN_VERSION,
     slot,
@@ -95,7 +103,8 @@ export function newRun(slot: number, seed = newSeed(), narrate = false): Run {
     distance: 0,
     act: 1,
     actNode: 0,
-    regions: [],
+    regions: [...campaign.regions],
+    campaign,
     isNight: false,
     rerollTokens: 2,
     reviveCount: 0,
@@ -106,11 +115,10 @@ export function newRun(slot: number, seed = newSeed(), narrate = false): Run {
     pendingGold: 0,
     pendingXp: 0,
     log: [],
-    stats: { fights: 0, kills: 0, bossesKilled: 0, wipes: 0, revives: 0, startedAt: Date.now() },
+    stats: { fights: 0, elitesKilled: 0, kills: 0, bossesKilled: 0, wipes: 0, revives: 0, startedAt: Date.now() },
     snapshots: {},
     uidCounter: 0,
   };
-  run.regions = pickRegions(rng(run));
   if (narrate) {
     run.narrate = true;
     run.story = initStory();
@@ -118,12 +126,29 @@ export function newRun(slot: number, seed = newSeed(), narrate = false): Run {
   return run;
 }
 
-export function finishCreation(run: Run, drafts: [HeroDraft, HeroDraft]) {
+/** Rerolls the campaign premise (setting, villain, twist, regions, lieutenants) before creation finishes. */
+export function rerollCampaign(run: Run, seed = newSeed()): CampaignSetup {
+  const campaign = generateCampaign(seed);
+  run.seed = seed;
+  run.rngState = seed;
+  run.campaign = campaign;
+  run.regions = [...campaign.regions];
+  return campaign;
+}
+
+export function finishCreation(run: Run, drafts: [HeroDraft, HeroDraft], challenges?: ChallengeModId[]) {
   const r = rng(run);
   const ids: HeroId[] = ['p1', 'p2'];
   run.heroes = drafts.map((d, i) => createHero(r, ids[i], d, () => uid(run)));
-  run.gold = 30 + 50 * run.heroes.filter((h) => h.background === 'merchant').length;
+  if (challenges?.length) run.challenges = [...challenges];
+  const fatPurseCount = run.heroes.filter((h) => h.perk === 'fatPurse').length;
+  const luckyCount = run.heroes.filter((h) => h.perk === 'luckyCharm').length;
+  const tinkererCount = run.heroes.filter((h) => h.perk === 'tinkerer').length;
+  run.gold = 30 + 50 * run.heroes.filter((h) => h.background === 'merchant').length + 60 * fatPurseCount;
+  run.rerollTokens += luckyCount;
+  run.essence += 12 * tinkererCount;
   log(run, `${run.heroes[0].name} and ${run.heroes[1].name} set out on the road.`, 'info');
+  if (run.campaign) log(run, `Campaign: ${run.campaign.toneLabel} vs ${run.campaign.villainName} (${run.campaign.twistName}).`, 'info');
   log(run, `Act 1: ${regionName(run)}.`, 'info');
   initActMap(run);
   run.screen = 'hub';
@@ -133,7 +158,7 @@ export function finishCreation(run: Run, drafts: [HeroDraft, HeroDraft]) {
 
 /** Generates the branching map for the current act and syncs available path choices. */
 export function initActMap(run: Run) {
-  run.map = generateActMap(rng(run), run.act, regionId(run), NODES_PER_ACT);
+  run.map = generateActMap(rng(run), run.act, regionId(run), NODES_PER_ACT, run.challenges);
   run.isNight = computeIsNight(regionId(run), run.actNode);
   run.choices = mapChoices(run.map);
 }
@@ -267,8 +292,12 @@ export function enterNode(run: Run) {
       run.screen = 'shop';
       break;
     case 'treasure': {
-      const n = r.chance(0.35) ? 2 : 1;
-      for (let i = 0; i < n; i++) run.pendingLoot.push(generateItem(r, uid(run), { power: itemPower(run), source: 'treasure', night: run.isNight }));
+      const extra = hasLeg(run, 'pathfindersTreads') ? 1 : 0;
+      const n = (r.chance(0.35) ? 2 : 1) + extra;
+      const nightShifts = run.isNight && hasLeg(run, 'hourglassOfDusk') ? 2 : 1;
+      for (let i = 0; i < n; i++) {
+        run.pendingLoot.push(generateItem(r, uid(run), { power: itemPower(run), source: 'treasure', night: run.isNight, nightShifts }));
+      }
       run.pendingGold += Math.round((10 + 3 * run.distance) * goldMult(run));
       log(run, 'You find a treasure cache.', 'loot');
       run.screen = 'loot';
@@ -282,7 +311,9 @@ export function itemPower(run: Run): number {
 }
 
 function goldMult(run: Run): number {
-  return 1 + run.heroes.reduce((s, h) => s + derive(h).goldFind, 0) / 100;
+  const heroBonus = run.heroes.reduce((s, h) => s + derive(h).goldFind, 0);
+  const compBonus = run.companion ? (COMPANIONS[run.companion.templateId]?.bonusGoldPct ?? 0) : 0;
+  return 1 + (heroBonus + compBonus) / 100;
 }
 
 // ====================================================================
@@ -308,8 +339,9 @@ function resolveVictory(run: Run) {
   run.stats.fights += 1;
   const source = c.kind === 'normal' ? 'normal' : c.kind;
   const items = c.kind === 'normal' ? (r.chance(0.75) ? 1 : 0) : 2;
+  const nightShifts = run.isNight && hasLeg(run, 'hourglassOfDusk') ? 2 : 1;
   for (let i = 0; i < items; i++) {
-    run.pendingLoot.push(generateItem(r, uid(run), { power: itemPower(run), source, night: run.isNight }));
+    run.pendingLoot.push(generateItem(r, uid(run), { power: itemPower(run), source, night: run.isNight, nightShifts }));
   }
   if (c.kind === 'boss' && !run.pendingLoot.some((i) => RARITIES.indexOf(i.rarity) >= 2)) {
     run.pendingLoot.push(generateItem(r, uid(run), { power: itemPower(run), rarity: r.chance(0.2) ? 'legendary' : 'epic' }));
@@ -317,6 +349,7 @@ function resolveVictory(run: Run) {
   if (r.chance(c.kind === 'normal' ? 0.3 : 0.6)) run.pendingConsumables.push({ id: r.pick(CONSUMABLE_IDS), qty: 1 });
   run.pendingGold += Math.round(c.goldReward * goldMult(run) * (0.85 + r.next() * 0.3));
   run.pendingXp += c.xpReward;
+  if (c.kind === 'elite') run.stats.elitesKilled = (run.stats.elitesKilled ?? 0) + 1;
 
   // Tithe curse: gold lost after each fight.
   for (const h of run.heroes) {
@@ -418,10 +451,34 @@ export function finishNode(run: Run) {
   run.shop = undefined;
   run.restMode = undefined;
   run.skipRevive = false;
+  if (run.companion) {
+    run.companion.nodesLeft -= 1;
+    if (run.companion.nodesLeft <= 0) {
+      log(run, `${run.companion.name} (${run.companion.roleName}) parts ways with the party.`, 'info');
+      run.companion = undefined;
+    }
+  }
   run.isNight = computeIsNight(regionId(run), run.actNode);
   const next = mapChoices(run.map);
   run.choices = next.length ? next : genChoices(run);
   advance(run);
+}
+
+/** Recruits a temporary companion for 2-4 nodes (replaces any current companion). */
+export function recruitCompanion(run: Run, nodesLeft = 3, templateId?: CompanionTemplateId): ActiveCompanion {
+  const r = rng(run);
+  const tid = templateId ?? r.pick(COMPANION_IDS);
+  const def = COMPANIONS[tid];
+  const comp: ActiveCompanion = {
+    templateId: tid,
+    name: r.pick(def.names),
+    roleName: def.roleName,
+    icon: def.icon,
+    nodesLeft: Math.max(1, nodesLeft),
+  };
+  run.companion = comp;
+  log(run, `${comp.name} (${comp.roleName}) joins the party for ${comp.nodesLeft} nodes!`, 'loot');
+  return comp;
 }
 
 function completeAct(run: Run) {
@@ -669,11 +726,19 @@ export type ReviveMethod = 'xp' | 'hp' | 'item' | 'gold' | 'free';
 
 export function reviveStep(run: Run): number {
   const acolyte = run.heroes.some((h) => h.background === 'acolyte');
-  return Math.max(0, run.reviveCount - (acolyte ? 1 : 0));
+  const secondWind = run.reviveCount === 0 && run.heroes.some((h) => h.perk === 'secondWind');
+  return Math.max(0, run.reviveCount - (acolyte ? 1 : 0) - (secondWind ? 1 : 0));
 }
 
-export function reviveFree(run: Run): boolean {
-  return run.reviveCount === 0 && run.heroes.some((h) => h.background === 'acolyte');
+export function phoenixFree(run: Run, fallenId?: HeroId): boolean {
+  const target = fallenId ? getHero(run, fallenId) : run.heroes.find((h) => h.dead);
+  if (!target) return false;
+  return derive(target).legendaries.has('phoenixFeather') && run.phoenixUsedAct?.[target.id] !== run.act;
+}
+
+export function reviveFree(run: Run, fallenId?: HeroId): boolean {
+  if (phoenixFree(run, fallenId)) return true;
+  return run.reviveCount === 0 && (run.heroes.some((h) => h.background === 'acolyte') || run.heroes.some((h) => h.perk === 'secondWind'));
 }
 
 export function reviveCosts(run: Run, fallenId: HeroId) {
@@ -709,7 +774,7 @@ export function canRevive(run: Run, fallenId: HeroId, method: ReviveMethod): boo
   const c = reviveCosts(run, fallenId);
   switch (method) {
     case 'free':
-      return reviveFree(run);
+      return reviveFree(run, fallenId);
     case 'xp':
       return true;
     case 'hp':
@@ -743,11 +808,17 @@ export function revive(run: Run, fallenId: HeroId, method: ReviveMethod, bagInde
       break;
     }
   }
+  const usedPhoenix = method === 'free' && phoenixFree(run, fallenId);
   fallen.dead = false;
   fallen.hp = Math.round(derive(fallen).maxHp * 0.5);
-  run.reviveCount += 1;
+  if (usedPhoenix) {
+    run.phoenixUsedAct = { ...(run.phoenixUsedAct ?? {}), [fallen.id]: run.act };
+    log(run, `Phoenix Feather revives ${fallen.name} at no cost!`, 'loot');
+  } else {
+    run.reviveCount += 1;
+    log(run, `${fallen.name} is back on their feet.`, 'loot');
+  }
   run.stats.revives += 1;
-  log(run, `${fallen.name} is back on their feet.`, 'loot');
   advance(run);
   return true;
 }
@@ -1043,6 +1114,12 @@ export function eventAccept(run: Run) {
         }
         break;
       }
+      case 'companion': {
+        const nodes = tier === 'great' ? 4 : tier === 'partial' ? 2 : 3;
+        const comp = recruitCompanion(run, nodes);
+        facts.push(`${comp.name} (${comp.roleName}) joins the party for ${nodes} nodes.`);
+        break;
+      }
     }
   }
   if (penaltyMult > 0) {
@@ -1093,7 +1170,8 @@ export function dismissNotice(run: Run) {
 }
 
 export function score(run: Run) {
-  return run.distance * 10 + run.stats.bossesKilled * 100;
+  const base = run.distance * 10 + run.stats.bossesKilled * 100 + (run.stats.elitesKilled ?? 0) * 15;
+  return Math.round(base * challengeScoreMultiplier(run.challenges));
 }
 
 export function heroById(run: Run, id: HeroId): Hero {

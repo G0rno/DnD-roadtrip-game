@@ -1,9 +1,12 @@
 import { useState } from 'preact/hooks';
-import type { BackgroundId, ClassId, RaceId, Stat } from '../../engine/types';
+import type { BackgroundId, ChallengeModId, ClassId, RaceId, Stat, StartingPerkId } from '../../engine/types';
 import { STATS } from '../../engine/types';
 import { ABILITIES, BACKGROUNDS, BACKGROUND_IDS, CLASSES, CLASS_IDS, RACES, RACE_IDS } from '../../engine/data/characters';
+import { REGIONS } from '../../engine/data/enemies';
 import { randomDraft, type HeroDraft } from '../../engine/character';
-import { finishCreation } from '../../engine/run';
+import { finishCreation, rerollCampaign } from '../../engine/run';
+import { loadMeta } from '../../engine/save';
+import { CHALLENGE_MODS, CHALLENGE_MOD_IDS, STARTING_PERKS, challengeScoreMultiplier } from '../../engine/meta';
 import { Rng, newSeed } from '../../engine/rng';
 import { useGame } from '../store';
 import { CLASS_ICON, STAT_LABEL } from '../components/bits';
@@ -29,15 +32,19 @@ export function comboText(a: ClassId, b: ClassId): string {
 const rng = () => new Rng({ rngState: newSeed() });
 
 export function Create() {
-  const { act, quit } = useGame();
+  const { run, act, quit } = useGame();
+  const meta = loadMeta();
   const [player, setPlayer] = useState(0);
   const [step, setStep] = useState(0);
+  const [challenges, setChallenges] = useState<ChallengeModId[]>([]);
   const [drafts, setDrafts] = useState<(HeroDraft & { lookChosen?: boolean })[]>([
     { name: '', race: 'human', cls: 'fighter', background: 'soldier', humanStat: 'might' },
     { name: '', race: 'elf', cls: 'mage', background: 'scholar', humanStat: 'mind' },
   ]);
   const d = drafts[player];
   const set = (patch: Partial<HeroDraft & { lookChosen?: boolean }>) => setDrafts(drafts.map((x, i) => (i === player ? { ...x, ...patch } : x)));
+  const toggleChallenge = (id: ChallengeModId) =>
+    setChallenges((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   const randomizeStep = () => {
     const r = randomDraft(rng(), [drafts[1 - player].name]);
@@ -58,7 +65,7 @@ export function Create() {
       setPlayer(1);
       setStep(0);
     } else {
-      act((run) => finishCreation(run, [drafts[0], drafts[1]]));
+      act((r) => finishCreation(r, [drafts[0], drafts[1]], challenges));
     }
   };
   const back = () => {
@@ -177,13 +184,36 @@ export function Create() {
         )}
 
         {step === 3 && (
-          <div class="grid3">
-            {BACKGROUND_IDS.map((id: BackgroundId) => (
-              <div class={`card clickable ${d.background === id ? 'selected' : ''}`} onClick={() => set({ background: id })}>
-                <h3>{BACKGROUNDS[id].name}</h3>
-                <div class="small muted">{BACKGROUNDS[id].perk}</div>
+          <div class="col">
+            <div class="grid3">
+              {BACKGROUND_IDS.map((id: BackgroundId) => (
+                <div class={`card clickable ${d.background === id ? 'selected' : ''}`} onClick={() => set({ background: id })}>
+                  <h3>{BACKGROUNDS[id].name}</h3>
+                  <div class="small muted">{BACKGROUNDS[id].perk}</div>
+                </div>
+              ))}
+            </div>
+            {meta.unlockedPerks.length > 0 && (
+              <div class="col" style={{ marginTop: '8px', gap: '6px' }}>
+                <div class="small muted">Starting Perk (unlocked at Camp — optional):</div>
+                <div class="row wrap" style={{ gap: '8px' }}>
+                  <button class={`small ${!d.perk ? 'selected' : ''}`} onClick={() => set({ perk: undefined })}>
+                    None
+                  </button>
+                  {meta.unlockedPerks.map((pid: StartingPerkId) => (
+                    <button
+                      key={pid}
+                      class={`small ${d.perk === pid ? 'selected' : ''}`}
+                      onClick={() => set({ perk: pid })}
+                      title={STARTING_PERKS[pid].desc}
+                    >
+                      {STARTING_PERKS[pid].icon} {STARTING_PERKS[pid].name}
+                    </button>
+                  ))}
+                </div>
+                {d.perk && <div class="tiny muted">{STARTING_PERKS[d.perk].desc}</div>}
               </div>
-            ))}
+            )}
           </div>
         )}
 
@@ -215,12 +245,59 @@ export function Create() {
                   </div>
                   <div class="small muted">{RACES[x.race].passive}</div>
                   <div class="small muted">{BACKGROUNDS[x.background].perk}</div>
+                  {x.perk && (
+                    <div class="small" style={{ color: 'var(--gold2)' }}>
+                      {STARTING_PERKS[x.perk].icon} {STARTING_PERKS[x.perk].name}: {STARTING_PERKS[x.perk].desc}
+                    </div>
+                  )}
                 </div>
               );
             })}
             {player === 1 && (
               <div class="panel tight small" style={{ gridColumn: '1 / 3' }}>
                 <strong class="r-legendary">Your combo:</strong> {comboText(drafts[0].cls, drafts[1].cls)}
+              </div>
+            )}
+            {run.campaign && (
+              <div class="panel tight col" style={{ gridColumn: '1 / 3', gap: '6px' }}>
+                <div class="row spread wrap">
+                  <div>
+                    <strong style={{ color: 'var(--gold2)' }}>🗺️ Campaign: {run.campaign.toneLabel}</strong>{' '}
+                    <span class="small muted">({run.campaign.tone})</span>
+                  </div>
+                  <button class="small" onClick={() => act((r) => rerollCampaign(r))}>
+                    🎲 Reroll campaign
+                  </button>
+                </div>
+                <div class="small">
+                  <strong>Villain:</strong> {run.campaign.villainName}, {run.campaign.villainTitle} — {run.campaign.villainMotive}.
+                </div>
+                <div class="small muted">
+                  <strong>Twist ({run.campaign.twistName}):</strong> {run.campaign.twistDesc}
+                </div>
+                <div class="tiny muted">
+                  <strong>Route:</strong> {run.campaign.regions.map((id, i) => `Act ${i + 1}: ${REGIONS[id]?.name ?? id}`).join(' → ')}
+                </div>
+              </div>
+            )}
+            {player === 1 && meta.challengeUnlocked && (
+              <div class="panel tight col" style={{ gridColumn: '1 / 3', gap: '6px' }}>
+                <div class="row spread">
+                  <strong>🔥 Challenge Mode</strong>
+                  <span class="badge gold">Score ×{challengeScoreMultiplier(challenges).toFixed(2)}</span>
+                </div>
+                <div class="row wrap" style={{ gap: '8px' }}>
+                  {CHALLENGE_MOD_IDS.map((cid) => (
+                    <button
+                      key={cid}
+                      class={`small ${challenges.includes(cid) ? 'selected' : ''}`}
+                      onClick={() => toggleChallenge(cid)}
+                      title={CHALLENGE_MODS[cid].desc}
+                    >
+                      {CHALLENGE_MODS[cid].name} (+{Math.round(CHALLENGE_MODS[cid].scoreMult * 100)}%)
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -72,8 +72,10 @@ Done 2026-10-20. See [[roadtrip-rpg-phase5-build]].
 
 
 ## Phase 6: Content and replayability, lean (week 5)
-- [ ] Tables of enemies, items, events, regions and story hooks; the AI GM covers extra variety
-- [ ] A campaign generator, so every run starts differently
+
+Done 2026-12-11 (branch `feat/phase-6-content`, verified with unit tests, 40-run balance sim, and live Chrome landscape playtest).
+- [x] Tables of enemies, items, events, regions and story hooks; the AI GM covers extra variety (22 offline event templates, 6 companion templates with combat + out-of-combat bonuses, 27 signature legendaries, 8 tones/villains/twists)
+- [x] A campaign generator, so every run starts differently (seed-based tone, villain, twist, lieutenants, 4-act route with preview and reroll at creation, plus Camp meta-progression with Renown, 8 starting perks, 2 legendary unlock packs, milestones, and Challenge Mode)
 
 ## Phase 7: Playtest and polish (weeks 6–7)
 - [ ] 2–3 sessions at home: balance, bugs, actual API cost

@@ -163,7 +163,9 @@ export const BAG_SIZE = 10;
 export const BELT_SIZE = 3;
 
 // ---------- Signature legendaries ----------
-// Phase 2 implements the ones that only need engine hooks. The rest of the list (31 in the items note) comes with Phase 6.
+// 27 signature legendaries (15 core + 2 unlockable Renown batches of 6).
+
+export type LegendaryBatch = 'core' | 'batch1' | 'batch2';
 
 export interface LegendaryDef {
   id: string;
@@ -172,26 +174,41 @@ export interface LegendaryDef {
   baseId?: string;
   weight?: Weight;
   forCls?: ClassId;
+  batch: LegendaryBatch;
   effect: string;
 }
 
 export const LEGENDARIES: Record<string, LegendaryDef> = {
-  worldsplitter: { id: 'worldsplitter', name: 'Worldsplitter', slot: 'weapon', baseId: 'greataxe', forCls: 'fighter', effect: 'Cleave hits every front-row enemy and applies Staggered.' },
-  longWinter: { id: 'longWinter', name: 'Staff of the Long Winter', slot: 'weapon', baseId: 'staff', forCls: 'mage', effect: 'Fireball also Freezes the enemy with the most HP.' },
-  dawnbreaker: { id: 'dawnbreaker', name: 'Dawnbreaker', slot: 'weapon', baseId: 'mace', forCls: 'cleric', effect: 'Heal also deals the same amount as damage to the weakest enemy.' },
-  whisperVeil: { id: 'whisperVeil', name: 'Whisper of the Veil', slot: 'weapon', baseId: 'daggers', forCls: 'rogue', effect: 'Backstab out of Vanish deals triple damage; a kill resets Vanish.' },
-  crownEchoes: { id: 'crownEchoes', name: 'Crown of Echoes', slot: 'head', weight: 'light', effect: 'Each crit reduces your longest active cooldown by 1.' },
-  lastStand: { id: 'lastStand', name: 'Helm of the Last Stand', slot: 'head', weight: 'heavy', effect: 'Below 30% HP, your cooldowns tick twice per turn.' },
-  heartMountain: { id: 'heartMountain', name: 'Heart of the Mountain', slot: 'chest', weight: 'heavy', effect: 'Your Armor also adds to the damage you deal.' },
-  spentStars: { id: 'spentStars', name: 'Robe of Spent Stars', slot: 'chest', weight: 'light', effect: 'Each ability you use this fight adds +5% damage (stacks, resets after the fight).' },
-  rootedLegguards: { id: 'rootedLegguards', name: 'Rooted Legguards', slot: 'legs', weight: 'heavy', effect: "Each turn you don't swap rows, gain a small Shield." },
-  sprinters: { id: 'sprinters', name: "Sprinter's Tassets", slot: 'legs', weight: 'light', effect: 'You act twice on the first turn of each fight.' },
-  ghoststep: { id: 'ghoststep', name: 'Ghoststep Sandals', slot: 'feet', weight: 'light', effect: 'Dodging an attack triggers a counterattack.' },
-  wanderers: { id: 'wanderers', name: "Wanderer's Boots", slot: 'feet', weight: 'medium', effect: 'Swapping rows is free and gives +20% dodge for a turn.' },
-  frostLocket: { id: 'frostLocket', name: 'Frost Locket', slot: 'trinket', effect: 'Crits on Frozen enemies deal double damage.' },
-  twinHearts: { id: 'twinHearts', name: 'Twin Hearts Pendant', slot: 'trinket', effect: 'Healing either player also heals the other for half.' },
-  gamblersCoin: { id: 'gamblersCoin', name: "Gambler's Coin", slot: 'trinket', effect: '+1 shared reroll token per act; rerolled checks get +2.' },
-  duosSigil: { id: 'duosSigil', name: "Duo's Sigil", slot: 'trinket', effect: 'The duo ultimate can be used at 75% team meter.' },
-  vialPlague: { id: 'vialPlague', name: 'Vial of Plague', slot: 'trinket', effect: 'Poison stacks instead of refreshing.' },
-  merchantSeal: { id: 'merchantSeal', name: "Merchant's Seal", slot: 'trinket', effect: 'Shop rerolls are free; one item per shop is half price.' },
+  // Core pool (15, always unlocked)
+  worldsplitter: { id: 'worldsplitter', name: 'Worldsplitter', slot: 'weapon', baseId: 'greataxe', forCls: 'fighter', batch: 'core', effect: 'Cleave hits every front-row enemy and applies Staggered.' },
+  longWinter: { id: 'longWinter', name: 'Staff of the Long Winter', slot: 'weapon', baseId: 'staff', forCls: 'mage', batch: 'core', effect: 'Fireball also Freezes the enemy with the most HP.' },
+  dawnbreaker: { id: 'dawnbreaker', name: 'Dawnbreaker', slot: 'weapon', baseId: 'mace', forCls: 'cleric', batch: 'core', effect: 'Heal also deals the same amount as damage to the weakest enemy.' },
+  whisperVeil: { id: 'whisperVeil', name: 'Whisper of the Veil', slot: 'weapon', baseId: 'daggers', forCls: 'rogue', batch: 'core', effect: 'Backstab out of Vanish deals triple damage; a kill resets Vanish.' },
+  crownEchoes: { id: 'crownEchoes', name: 'Crown of Echoes', slot: 'head', weight: 'light', batch: 'core', effect: 'Each crit reduces your longest active cooldown by 1.' },
+  lastStand: { id: 'lastStand', name: 'Helm of the Last Stand', slot: 'head', weight: 'heavy', batch: 'core', effect: 'Below 30% HP, your cooldowns tick twice per turn.' },
+  heartMountain: { id: 'heartMountain', name: 'Heart of the Mountain', slot: 'chest', weight: 'heavy', batch: 'core', effect: 'Your Armor also adds to the damage you deal.' },
+  spentStars: { id: 'spentStars', name: 'Robe of Spent Stars', slot: 'chest', weight: 'light', batch: 'core', effect: 'Each ability you use this fight adds +5% damage (stacks, resets after the fight).' },
+  rootedLegguards: { id: 'rootedLegguards', name: 'Rooted Legguards', slot: 'legs', weight: 'heavy', batch: 'core', effect: "Each turn you don't swap rows, gain a small Shield." },
+  sprinters: { id: 'sprinters', name: "Sprinter's Tassets", slot: 'legs', weight: 'light', batch: 'core', effect: 'You act twice on the first turn of each fight.' },
+  ghoststep: { id: 'ghoststep', name: 'Ghoststep Sandals', slot: 'feet', weight: 'light', batch: 'core', effect: 'Dodging an attack triggers a counterattack.' },
+  wanderers: { id: 'wanderers', name: "Wanderer's Boots", slot: 'feet', weight: 'medium', batch: 'core', effect: 'Swapping rows is free and gives +20% dodge for a turn.' },
+  frostLocket: { id: 'frostLocket', name: 'Frost Locket', slot: 'trinket', batch: 'core', effect: 'Crits on Frozen enemies deal double damage.' },
+  twinHearts: { id: 'twinHearts', name: 'Twin Hearts Pendant', slot: 'trinket', batch: 'core', effect: 'Healing either player also heals the other for half.' },
+  gamblersCoin: { id: 'gamblersCoin', name: "Gambler's Coin", slot: 'trinket', batch: 'core', effect: '+1 shared reroll token per act; rerolled checks get +2.' },
+
+  // Batch 1 (6, unlockable at Camp)
+  duosSigil: { id: 'duosSigil', name: "Duo's Sigil", slot: 'trinket', batch: 'batch1', effect: 'The duo ultimate can be used at 75% team meter.' },
+  vialPlague: { id: 'vialPlague', name: 'Vial of Plague', slot: 'trinket', batch: 'batch1', effect: 'Poison stacks instead of refreshing.' },
+  merchantSeal: { id: 'merchantSeal', name: "Merchant's Seal", slot: 'trinket', batch: 'batch1', effect: 'Shop rerolls are free; one item per shop is half price.' },
+  twinbladePact: { id: 'twinbladePact', name: 'Twinblade Pact', slot: 'weapon', baseId: 'swordShield', batch: 'batch1', effect: 'When your ally lands a combo, your next attack also hits a second target.' },
+  bulwarkOfTwo: { id: 'bulwarkOfTwo', name: 'Bulwark of Two', slot: 'chest', weight: 'heavy', batch: 'batch1', effect: 'While Guarding, gain Shield from absorbed hits and fill the team meter faster.' },
+  emberHeart: { id: 'emberHeart', name: 'Ember Heart', slot: 'trinket', batch: 'batch1', effect: 'When a Burning enemy dies, its Burn spreads to another enemy.' },
+
+  // Batch 2 (6, unlockable at Camp)
+  seersCirclet: { id: 'seersCirclet', name: "Seer's Circlet", slot: 'head', weight: 'light', batch: 'batch2', effect: 'Predicts enemy patterns: +8% dodge and +10% damage.' },
+  mirrorPlate: { id: 'mirrorPlate', name: 'Mirror Plate', slot: 'chest', weight: 'heavy', batch: 'batch2', effect: 'The first debuff applied to you each fight is reflected to the attacker.' },
+  bloodstepGreaves: { id: 'bloodstepGreaves', name: 'Bloodstep Greaves', slot: 'legs', weight: 'medium', batch: 'batch2', effect: 'Each Bleed tick on an enemy heals you for half the bleed damage.' },
+  pathfindersTreads: { id: 'pathfindersTreads', name: "Pathfinder's Treads", slot: 'feet', weight: 'medium', batch: 'batch2', effect: 'See 1 step further in the fog; treasure nodes give an extra item.' },
+  phoenixFeather: { id: 'phoenixFeather', name: 'Phoenix Feather', slot: 'trinket', batch: 'batch2', effect: 'Your first revive each act is free and does not raise future revive costs.' },
+  hourglassOfDusk: { id: 'hourglassOfDusk', name: 'Hourglass of Dusk', slot: 'trinket', batch: 'batch2', effect: 'At night, your cooldowns are 1 shorter and loot odds shift one step higher.' },
 };

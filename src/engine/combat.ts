@@ -27,6 +27,7 @@ import {
 import { abilityCooldown, clamp, derive, hasTalent, type Derived } from './character';
 import { hero as getHero, livingHeroes, log, other, rng, uid } from './util';
 import { checkBonus, prob2d10AtLeast } from './checks';
+import { COMPANIONS } from './data/companions';
 
 export const METER_MAX = 100;
 
@@ -57,7 +58,9 @@ function newHeroCombat(): HeroCombat {
 function makeEnemy(run: Run, regionId: string, role: Exclude<EnemyRole, 'boss'>): Enemy {
   const base = ROLE_BASE[role];
   const sc = enemyScale(run.distance);
-  const hp = Math.round(base.hp * sc.hp);
+  const hpMult = run.challenges?.includes('toughFoes') ? 1.2 : 1;
+  const dmgMult = run.challenges?.includes('cursedRoad') ? 1.15 : 1;
+  const hp = Math.round(base.hp * sc.hp * hpMult);
   return {
     uid: uid(run),
     defId: `${regionId}.${role}`,
@@ -66,7 +69,7 @@ function makeEnemy(run: Run, regionId: string, role: Exclude<EnemyRole, 'boss'>)
     row: base.row,
     hp,
     maxHp: hp,
-    damage: Math.round(base.damage * sc.damage * 10) / 10,
+    damage: Math.round(base.damage * sc.damage * dmgMult * 10) / 10,
     armor: base.armor + sc.armor,
     dodge: base.dodge,
     statuses: [],
@@ -76,7 +79,9 @@ function makeEnemy(run: Run, regionId: string, role: Exclude<EnemyRole, 'boss'>)
 function makeBoss(run: Run, regionId: string): Enemy {
   const region = REGIONS[regionId];
   const sc = enemyScale(run.distance);
-  const hp = Math.round(ROLE_BASE.brute.hp * sc.hp * (3 + 0.5 * run.act));
+  const hpMult = run.challenges?.includes('toughFoes') ? 1.2 : 1;
+  const dmgMult = run.challenges?.includes('cursedRoad') ? 1.15 : 1;
+  const hp = Math.round(ROLE_BASE.brute.hp * sc.hp * (3 + 0.5 * run.act) * hpMult);
   return {
     uid: uid(run),
     defId: `${regionId}.boss`,
@@ -86,7 +91,7 @@ function makeBoss(run: Run, regionId: string): Enemy {
     row: 'front',
     hp,
     maxHp: hp,
-    damage: Math.round(ROLE_BASE.brute.damage * sc.damage * 1.1 * 10) / 10,
+    damage: Math.round(ROLE_BASE.brute.damage * sc.damage * 1.1 * dmgMult * 10) / 10,
     armor: ROLE_BASE.brute.armor + sc.armor + 2,
     dodge: 0,
     statuses: [],
@@ -157,6 +162,11 @@ export function startCombat(run: Run, kind: CombatKind, regionId: string): Comba
   combat.heroes[b.id].row = combat.heroes[a.id].row === 'front' ? 'back' : 'front';
 
   // Fight-start effects.
+  if (run.heroes.some((h) => h.perk === 'battleReady') && run.battleReadyAct !== run.act) {
+    combat.teamMeter = METER_MAX;
+    run.battleReadyAct = run.act;
+    log(run, 'Battle-Ready: team meter starts full!', 'combo');
+  }
   for (const h of livingHeroes(run)) {
     const hc = combat.heroes[h.id];
     const dv = derive(h, hc);
@@ -449,6 +459,14 @@ function killEnemy(run: Run, e: Enemy, by?: Hero) {
   e.statuses = [];
   run.stats.kills += 1;
   log(run, `${e.name} falls${by ? ` to ${by.name}` : ''}.`, 'hero');
+  if (hasStatus(e.statuses, 'burn')) {
+    const holder = livingHeroes(run).find((x) => derive(x, hc(run, x.id)).legendaries.has('emberHeart'));
+    const next = liveEnemies(run)[0];
+    if (holder && next) {
+      applyToEnemy(run, holder, next, 'burn');
+      log(run, `Ember Heart spreads Burn to ${next.name}!`, 'combo');
+    }
+  }
   if (by) {
     const d = derive(by, hc(run, by.id));
     if (heroHasLeg(d, 'whisperVeil') && hc(run, by.id).fromVanish) {
@@ -482,6 +500,11 @@ function applyToEnemy(run: Run, h: Hero, e: Enemy, status: StatusId, valueMult =
 function comboHappened(run: Run, h: Hero, name: string) {
   log(run, `Combo: ${name}!`, 'combo');
   gainMeter(run, 15, h);
+  const ally = getHero(run, other(h.id));
+  if (!ally.dead && derive(ally, hc(run, ally.id)).legendaries.has('twinbladePact')) {
+    hc(run, ally.id).twinbladeReady = true;
+    log(run, `Twinblade Pact: ${ally.name}'s next attack will strike a second target!`, 'combo');
+  }
 }
 
 function reduceLongestCooldown(me: HeroCombat) {
@@ -579,6 +602,12 @@ function enemyHitsHero(run: Run, e: Enemy, target: Hero, power: number, status?:
     healHero(run, h, Math.round(afterShield * 0.5));
     if (blessed.source && blessed.source !== h.id) comboHappened(run, h, 'Blessed Guard');
   }
+  if (me.guarding && heroHasLeg(d, 'bulwarkOfTwo') && dmg > 0 && h.hp > 0) {
+    const sh = Math.max(2, Math.round(dmg * 0.4));
+    addStatus(me.statuses, 'shield', 2, sh, h.id);
+    gainMeter(run, 10, h);
+    log(run, `Bulwark of Two grants ${h.name} a ${sh} Shield!`, 'combo');
+  }
 
   if (e.elite === 'vampiric') e.hp = Math.min(e.maxHp, e.hp + Math.round(afterShield * 0.3));
 
@@ -593,7 +622,12 @@ function enemyHitsHero(run: Run, e: Enemy, target: Hero, power: number, status?:
     killHero(run, h);
     return;
   }
-  if (status && !heroStatusResisted(run, h, status)) {
+  if (status && harmful(status) && heroHasLeg(d, 'mirrorPlate') && !me.mirrorUsed) {
+    me.mirrorUsed = true;
+    if (!e.dead) applyToEnemy(run, h, e, status);
+    log(run, `Mirror Plate reflects ${STATUSES[status].name} back onto ${e.name}!`, 'combo');
+    float(run, h.id, 'Reflect', 'status');
+  } else if (status && !heroStatusResisted(run, h, status)) {
     const value = ['poison', 'burn', 'bleed'].includes(status) ? Math.max(1, Math.round(e.damage * (status === 'burn' ? 0.5 : 0.35))) : 0;
     addStatus(me.statuses, status, STATUS_TURNS[status], value, 'enemy');
     float(run, h.id, STATUSES[status].icon, 'status');
@@ -781,9 +815,9 @@ function checkBossPhase(run: Run, e: Enemy) {
 // Turn flow
 // ====================================================================
 
-function tickDots(run: Run, list: StatusInstance[], onDamage: (n: number, label: string) => void, onHeal: (n: number) => void) {
+function tickDots(run: Run, list: StatusInstance[], onDamage: (n: number, label: string, id: StatusId) => void, onHeal: (n: number) => void) {
   for (const s of [...list]) {
-    if (s.id === 'poison' || s.id === 'burn' || s.id === 'bleed') onDamage(s.value, STATUSES[s.id].name);
+    if (s.id === 'poison' || s.id === 'burn' || s.id === 'bleed') onDamage(s.value, STATUSES[s.id].name, s.id);
     if (s.id === 'regen') onHeal(s.value);
   }
   void run;
@@ -866,11 +900,18 @@ function enemyPhase(run: Run) {
     tickDots(
       run,
       e.statuses,
-      (n, label) => {
+      (n, label, id) => {
         if (e.dead) return;
         e.hp -= n;
         float(run, e.uid, `${n}`, 'dmg');
         log(run, `${e.name} takes ${n} from ${label}.`, 'hero');
+        if (id === 'bleed') {
+          for (const h of livingHeroes(run)) {
+            if (derive(h, hc(run, h.id)).legendaries.has('bloodstepGreaves')) {
+              healHero(run, h, Math.max(1, Math.round(n * 0.5)), false);
+            }
+          }
+        }
         if (e.hp <= 0) killEnemy(run, e);
         else checkBossPhase(run, e);
       },
@@ -894,11 +935,85 @@ function enemyPhase(run: Run) {
   for (const e of liveEnemies(run)) rollIntent(run, e);
 }
 
-/** Ends the heroes' turn: enemies act, then a new round starts. */
+/** Companion acts automatically at the end of the party's turn. */
+function companionTurn(run: Run) {
+  const comp = run.companion;
+  const live = liveEnemies(run);
+  if (!comp || !live.length) return;
+  const def = COMPANIONS[comp.templateId];
+  if (!def) return;
+  const r = rng(run);
+  const power = Math.max(4, Math.round(6 + run.distance * 1.1));
+  beginEvent(run, null, `${comp.name} (${comp.roleName})`);
+
+  const strike = (target: Enemy, dmg: number, verb: string) => {
+    const dealt = Math.max(1, Math.round(dmg * armorFactor(target.armor, run.distance)));
+    const afterShield = absorbShield(target.statuses, dealt);
+    target.hp -= afterShield;
+    float(run, target.uid, `${afterShield}`, 'dmg');
+    log(run, `${comp.name} ${verb} ${target.name} for ${afterShield}.`, 'hero');
+    if (target.hp <= 0) killEnemy(run, target);
+    else checkBossPhase(run, target);
+  };
+
+  switch (comp.templateId) {
+    case 'sellsword': {
+      const front = live.filter((e) => e.row === 'front');
+      strike(r.pick(front.length ? front : live), power * 1.15, 'slashes');
+      break;
+    }
+    case 'hedgeWitch': {
+      const alive = livingHeroes(run);
+      if (alive.length) {
+        const hurt = alive.reduce((a, b) => (a.hp / derive(a).maxHp <= b.hp / derive(b).maxHp ? a : b));
+        const amt = Math.max(4, Math.round(derive(hurt).maxHp * 0.12));
+        const healed = healHero(run, hurt, amt, false);
+        log(run, `${comp.name} mends ${hurt.name} for ${healed} HP.`, 'hero');
+      }
+      break;
+    }
+    case 'scout': {
+      const back = live.filter((e) => e.row === 'back');
+      strike(r.pick(back.length ? back : live), power, 'shoots');
+      break;
+    }
+    case 'scholar': {
+      const t = r.pick(live);
+      addStatus(t.statuses, 'exposed', STATUS_TURNS.exposed, 0);
+      float(run, t.uid, STATUSES.exposed.icon, 'status');
+      strike(t, power * 0.6, 'marks and strikes');
+      break;
+    }
+    case 'thief': {
+      const t = r.pick(live);
+      strike(t, power * 0.75, 'nicks');
+      const stolen = 4 + Math.floor(run.distance / 2);
+      run.gold += stolen;
+      log(run, `${comp.name} pilfers ${stolen} gold.`, 'loot');
+      break;
+    }
+    case 'beast': {
+      const alive = livingHeroes(run);
+      const frontHero = alive.find((h) => hc(run, h.id).row === 'front') ?? alive[0];
+      if (frontHero) {
+        const sh = Math.max(3, Math.round(derive(frontHero).maxHp * 0.08));
+        addStatus(hc(run, frontHero.id).statuses, 'shield', 2, sh);
+        float(run, frontHero.id, '🔰', 'status');
+      }
+      strike(r.pick(live), power * 0.8, 'snaps at');
+      break;
+    }
+  }
+  checkEnd(run);
+}
+
+/** Ends the heroes' turn: companion acts, enemies act, then a new round starts. */
 export function endPlayerTurn(run: Run) {
   const c = C(run);
   if (c.phase !== 'players') return;
   for (const h of run.heroes) if (!h.dead) tickDurations(c.heroes[h.id].statuses);
+  companionTurn(run);
+  if (c.phase !== 'players') return;
   enemyPhase(run);
   if ((c.phase as string) === 'enemies') startPlayerPhase(run);
 }
@@ -966,6 +1081,15 @@ export function heroAttack(run: Run, id: HeroId, targetUid: string): boolean {
   beginEvent(run, id, 'Attack');
   log(run, `${h.name} attacks ${target.name}.`, 'hero');
   hitEnemy(run, h, target, { mult: 1, melee, basic: true });
+  const me = hc(run, id);
+  if (me.twinbladeReady) {
+    me.twinbladeReady = false;
+    const second = liveEnemies(run).find((e) => e.uid !== target.uid);
+    if (second) {
+      log(run, `Twinblade Pact strikes ${second.name} too!`, 'combo');
+      hitEnemy(run, h, second, { mult: 1, melee: false, basic: true });
+    }
+  }
   afterAction(run);
   return true;
 }
@@ -991,6 +1115,7 @@ function putOnCooldown(run: Run, h: Hero, abilityId: string) {
     return;
   }
   if (first && h.race === 'gnome') cd = Math.max(0, cd - 1);
+  if (run.isNight && heroHasLeg(d, 'hourglassOfDusk')) cd = Math.max(1, cd - 1);
   if (hasTalent(h, 't_spellEcho') && rng(run).chance(0.2)) {
     log(run, 'Spell Echo: no cooldown!', 'combo');
     return;

@@ -15,17 +15,18 @@ import {
   WEAPONS,
   powerScale,
   type DropSource,
+  type LegendaryBatch,
 } from './data/items';
 import { ABILITIES, CLASSES } from './data/characters';
 
 const STAT_CLASS: Record<Stat, ClassId> = { might: 'fighter', agility: 'rogue', mind: 'mage', spirit: 'cleric' };
 
-export function rollRarity(rng: Rng, source: DropSource, night = false): Rarity {
+export function rollRarity(rng: Rng, source: DropSource, night = false, nightShifts = 1): Rarity {
   let odds = [...DROP_TABLE[source]];
-  if (night) {
+  const shifts = night ? Math.max(1, nightShifts) : 0;
+  for (let i = 0; i < shifts; i++) {
     // Shift half of each tier's odds one step up.
-    const shifted = [odds[0] / 2, odds[1] / 2 + odds[0] / 2, odds[2] / 2 + odds[1] / 2, odds[3] + odds[2] / 2];
-    odds = shifted;
+    odds = [odds[0] / 2, odds[1] / 2 + odds[0] / 2, odds[2] / 2 + odds[1] / 2, odds[3] + odds[2] / 2];
   }
   return rng.weighted(RARITIES.map((r, i) => [r, odds[i]] as const));
 }
@@ -42,14 +43,19 @@ export interface GenOptions {
   weight?: Weight;
   source?: DropSource;
   night?: boolean;
+  nightShifts?: number;
+  unlockedBatches?: LegendaryBatch[];
 }
 
 export function generateItem(rng: Rng, uid: string, opts: GenOptions): Item {
   const power = Math.max(1, Math.round(opts.power));
-  const rarity = opts.rarity ?? rollRarity(rng, opts.source ?? 'normal', opts.night);
+  const rarity = opts.rarity ?? rollRarity(rng, opts.source ?? 'normal', opts.night, opts.nightShifts ?? 1);
 
   if (rarity === 'legendary' && !opts.slot) {
-    const leg = rng.pick(Object.values(LEGENDARIES));
+    const allowed = opts.unlockedBatches
+      ? Object.values(LEGENDARIES).filter((l) => l.batch === 'core' || opts.unlockedBatches!.includes(l.batch))
+      : Object.values(LEGENDARIES);
+    const leg = rng.pick(allowed.length ? allowed : Object.values(LEGENDARIES));
     return makeLegendary(rng, uid, leg.id, power);
   }
 

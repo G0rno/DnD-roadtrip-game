@@ -1,5 +1,5 @@
 import type { Rng } from './rng';
-import type { BackgroundId, ClassId, EquipSlot, Hero, HeroCombat, HeroId, Item, RaceId, Stat, Stats, StatusId } from './types';
+import type { BackgroundId, ClassId, EquipSlot, Hero, HeroCombat, HeroId, Item, RaceId, Stat, StartingPerkId, Stats, StatusId } from './types';
 import { EQUIP_SLOTS, STATS } from './types';
 import { ABILITIES, CLASSES, MAX_ABILITIES, RACES, STAT_POINT_EVERY, TALENTS, xpToNext } from './data/characters';
 import { WEAPONS } from './data/items';
@@ -136,6 +136,10 @@ export function derive(hero: Hero, hc?: HeroCombat): Derived {
     d.healPower += m.healPower ?? 0;
   }
   if (hasTalent(hero, 't_deepFreeze')) d.cdMods.frostBind = (d.cdMods.frostBind ?? 0) - 1;
+  if (d.legendaries.has('seersCirclet')) {
+    d.dodge += 8;
+    d.damagePct += 10;
+  }
 
   // In-fight buffs.
   if (hc?.elixir) stats[cls.mainStat] += hc.elixir;
@@ -189,6 +193,7 @@ export interface HeroDraft {
   background: BackgroundId;
   humanStat?: Stat;
   look?: string;
+  perk?: StartingPerkId;
 }
 
 export function createHero(rng: Rng, id: HeroId, draft: HeroDraft, uid: () => string): Hero {
@@ -204,6 +209,7 @@ export function createHero(rng: Rng, id: HeroId, draft: HeroDraft, uid: () => st
     race: draft.race,
     cls: draft.cls,
     background: draft.background,
+    perk: draft.perk,
     look: draft.look,
     level: 1,
     xp: 0,
@@ -219,13 +225,16 @@ export function createHero(rng: Rng, id: HeroId, draft: HeroDraft, uid: () => st
     statPoints: 0,
   };
 
-  hero.equipment.weapon = generateItem(rng, uid(), { power: 1, rarity: 'common', slot: 'weapon', baseId: cls.startWeapon });
+  const weaponRarity = draft.perk === 'veteransBlade' ? 'rare' : 'common';
+  hero.equipment.weapon = generateItem(rng, uid(), { power: 1, rarity: weaponRarity, slot: 'weapon', baseId: cls.startWeapon });
   hero.equipment.chest = generateItem(rng, uid(), { power: 1, rarity: 'common', slot: 'chest', weight: cls.startArmorWeight });
   if (draft.background === 'soldier') {
     hero.equipment.legs = generateItem(rng, uid(), { power: 1, rarity: 'common', slot: 'legs', weight: cls.startArmorWeight });
   }
 
-  hero.belt[0] = { id: 'potion', qty: draft.cls === 'fighter' ? 2 : 1 };
+  const basePotions = (draft.cls === 'fighter' ? 2 : 1) + (draft.perk === 'stockedBelt' ? 2 : 0);
+  hero.belt[0] = { id: 'potion', qty: Math.min(3, basePotions) };
+  if (basePotions > 3) hero.belt[draft.cls === 'rogue' ? 2 : 1] = { id: 'potion', qty: basePotions - 3 };
   if (draft.cls === 'rogue') hero.belt[1] = { id: 'smokeBomb', qty: 1 };
 
   hero.hp = derive(hero).maxHp;
