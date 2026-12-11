@@ -4,17 +4,20 @@ import { CONSUMABLES, LEGENDARIES, RARITY_INFO, WEAPONS } from '../../engine/dat
 import { CLASSES } from '../../engine/data/characters';
 import { describeAffix } from '../../engine/items';
 import { STAT_LABEL } from './bits';
+import { Icon, consumableIconName, itemIconName, slotIconName } from './Icons';
 
-const SLOT_ICON: Record<string, string> = { weapon: '⚔️', head: '⛑️', chest: '🥋', legs: '👖', feet: '🥾', trinket: '💍' };
 const SLOT_NAME: Record<string, string> = { weapon: 'Weapon', head: 'Head', chest: 'Chest', legs: 'Legs', feet: 'Feet', trinket: 'Trinket' };
 
-export function slotIcon(slot: string) {
-  return SLOT_ICON[slot.replace(/\d/, '')] ?? '•';
+export function slotIcon(slot: string, size = 20) {
+  return <Icon name={slotIconName(slot)} size={size} class="dim" />;
 }
 
-export function itemIcon(item: Item) {
-  if (item.slot === 'weapon') return WEAPONS[item.baseId]?.icon ?? '⚔️';
-  return SLOT_ICON[item.slot];
+export function itemIcon(item: Item, size = 20) {
+  return <Icon name={itemIconName(item)} size={size} class={`r-${item.rarity}`} />;
+}
+
+export function consumableIcon(id: ConsumableStack['id'], size = 20) {
+  return <Icon name={consumableIconName(id)} size={size} />;
 }
 
 export function baseLines(item: Item): string[] {
@@ -33,8 +36,9 @@ export function ItemCard({ item, children, compact, selected, onClick }: { item:
   return (
     <div class={`item rb-${item.rarity} ${selected ? 'card selected' : ''}`} onClick={onClick} style={onClick ? { cursor: 'pointer' } : undefined}>
       <div class="row spread">
-        <span class={`iname r-${item.rarity}`}>
-          {itemIcon(item)} {item.name}
+        <span class={`iname row r-${item.rarity}`} style={{ gap: '6px' }}>
+          {itemIcon(item, 18)}
+          <span>{item.name}</span>
         </span>
         <span class="tiny muted">
           {RARITY_INFO[item.rarity].name} · {SLOT_NAME[item.slot]}
@@ -65,8 +69,11 @@ export function ConsumableCard({ stack, children }: { stack: ConsumableStack; ch
   return (
     <div class="item">
       <div class="row spread">
-        <span class="iname">
-          {def.icon} {def.name} {stack.qty > 1 ? `×${stack.qty}` : ''}
+        <span class="iname row" style={{ gap: '6px' }}>
+          {consumableIcon(stack.id, 18)}
+          <span>
+            {def.name} {stack.qty > 1 ? `×${stack.qty}` : ''}
+          </span>
         </span>
       </div>
       <div class="small muted">{def.desc}</div>

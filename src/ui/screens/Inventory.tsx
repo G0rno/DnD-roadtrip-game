@@ -2,8 +2,10 @@ import { useState } from 'preact/hooks';
 import type { EquipSlot, HeroId } from '../../engine/types';
 import { EQUIP_SLOTS, STATS } from '../../engine/types';
 import { useGame } from '../store';
-import { Modal, CLASS_ICON, STAT_LABEL, HpBar, XpBar, Curses } from '../components/bits';
-import { ItemCard, ConsumableCard, slotIcon, itemIcon } from '../components/ItemView';
+import { Modal, STAT_LABEL, HpBar, XpBar, Curses } from '../components/bits';
+import { ItemCard, ConsumableCard, slotIcon, itemIcon, consumableIcon } from '../components/ItemView';
+import { Icon, classIconName } from '../components/Icons';
+import { Portrait } from '../components/Portrait';
 import { ABILITIES, BACKGROUNDS, CLASSES, RACES, TALENTS, xpToNext } from '../../engine/data/characters';
 import { CONSUMABLES } from '../../engine/data/items';
 import { abilityCooldown, derive } from '../../engine/character';
@@ -38,8 +40,9 @@ export function Inventory({ onClose }: { onClose: () => void }) {
       <div class="row spread">
         <div class="tabbar">
           {run.heroes.map((x) => (
-            <button class={tab === x.id ? 'selected' : ''} onClick={() => { setTab(x.id); setSel(null); }}>
-              {CLASS_ICON[x.cls]} {x.name}
+            <button class={`row ${tab === x.id ? 'selected' : ''}`} style={{ gap: '6px' }} onClick={() => { setTab(x.id); setSel(null); }}>
+              <Icon name={classIconName(x.cls)} size={16} />
+              <span>{x.name}</span>
             </button>
           ))}
         </div>
@@ -54,16 +57,21 @@ export function Inventory({ onClose }: { onClose: () => void }) {
         {/* Character sheet */}
         <div class="col" style={{ flex: 1.15, minWidth: 0 }}>
           <div class="card col" style={{ gap: '6px' }}>
-            <div class="row spread">
-              <strong>
-                {h.name} · Lv {h.level} {RACES[h.race].name} {CLASSES[h.cls].name}
-              </strong>
-              <span class="small muted">{BACKGROUNDS[h.background].name}</span>
-            </div>
-            <HpBar hp={h.hp} max={d.maxHp} />
-            <XpBar hero={h} />
-            <div class="tiny muted">
-              XP {h.xp}/{xpToNext(h.level)}
+            <div class="row" style={{ gap: '10px' }}>
+              <Portrait hero={h} size={56} />
+              <div class="grow col" style={{ gap: '4px' }}>
+                <div class="row spread">
+                  <strong>
+                    {h.name} · Lv {h.level} {RACES[h.race].name} {CLASSES[h.cls].name}
+                  </strong>
+                  <span class="small muted">{BACKGROUNDS[h.background].name}</span>
+                </div>
+                <HpBar hp={h.hp} max={d.maxHp} />
+                <XpBar hero={h} />
+                <div class="tiny muted">
+                  XP {h.xp}/{xpToNext(h.level)}
+                </div>
+              </div>
             </div>
             <div class="row wrap">
               {STATS.map((s) => (
@@ -93,7 +101,15 @@ export function Inventory({ onClose }: { onClose: () => void }) {
             })}
             {h.belt.map((s, i) => (
               <div class={`slot ${s ? 'filled' : ''} ${sel?.kind === 'belt' && sel.index === i ? 'card selected' : ''}`} onClick={() => setSel({ kind: 'belt', index: i })}>
-                <span class="si">{h.curses.includes('butterfingers') && i === 2 ? '🔒' : s ? CONSUMABLES[s.id].icon : '🧷'}</span>
+                <span class="si">
+                  {h.curses.includes('butterfingers') && i === 2 ? (
+                    <Icon name="lock" size={20} class="dim" />
+                  ) : s ? (
+                    consumableIcon(s.id, 22)
+                  ) : (
+                    <Icon name="belt" size={20} class="dim" />
+                  )}
+                </span>
                 <span class="dim">{s ? `${CONSUMABLES[s.id].name} ×${s.qty}` : `Belt ${i + 1}`}</span>
               </div>
             ))}
@@ -132,7 +148,7 @@ export function Inventory({ onClose }: { onClose: () => void }) {
                 )}
                 {b?.type === 'consumable' && (
                   <>
-                    <span class="si">{CONSUMABLES[b.stack.id].icon}</span>
+                    <span class="si">{consumableIcon(b.stack.id, 22)}</span>
                     <span>
                       {CONSUMABLES[b.stack.id].name} ×{b.stack.qty}
                     </span>
