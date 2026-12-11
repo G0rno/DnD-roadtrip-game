@@ -60,6 +60,7 @@ import {
   rewardFor,
   story,
 } from './story';
+import { computeIsNight, generateActMap, mapChoices, movePartyToNode } from './map';
 
 export const RUN_VERSION = 1;
 export const NODES_PER_ACT = 10;
@@ -124,10 +125,23 @@ export function finishCreation(run: Run, drafts: [HeroDraft, HeroDraft]) {
   run.gold = 30 + 50 * run.heroes.filter((h) => h.background === 'merchant').length;
   log(run, `${run.heroes[0].name} and ${run.heroes[1].name} set out on the road.`, 'info');
   log(run, `Act 1: ${regionName(run)}.`, 'info');
-  run.choices = genChoices(run);
+  initActMap(run);
   run.screen = 'hub';
   if (run.narrate) openScene(run, { kind: 'runStart', status: 'pending', title: '', text: '', next: 'hub' });
   takeActSnapshot(run);
+}
+
+/** Generates the branching map for the current act and syncs available path choices. */
+export function initActMap(run: Run) {
+  run.map = generateActMap(rng(run), run.act, regionId(run), NODES_PER_ACT);
+  run.isNight = computeIsNight(regionId(run), run.actNode);
+  run.choices = mapChoices(run.map);
+}
+
+/** Migrates older saves that lack an ActMap by generating one for the current act. */
+export function ensureActMap(run: Run) {
+  if (run.map && run.map.act === run.act) return;
+  initActMap(run);
 }
 
 // ====================================================================
@@ -215,6 +229,7 @@ export function chooseNode(run: Run, index: number) {
   if (!node || run.screen !== 'hub') return;
   run.snapshots.nodeStart = serialize(run);
   run.currentNode = node;
+  if (node.id && run.map) movePartyToNode(run.map, node.id);
   // Narrated runs open with a short scene (events are scenes already).
   if (run.narrate && node.type !== 'event') {
     const key = nodeKey(run, node, index);
@@ -354,7 +369,11 @@ function resolveWipe(run: Run) {
   restored.snapshots = { actStart: snap };
   restored.log = [...prev.log];
   restored.slot = prev.slot;
-  restored.choices = genChoices(restored);
+  if (!restored.map || restored.map.act !== restored.act) initActMap(restored);
+  else {
+    restored.isNight = computeIsNight(regionId(restored), restored.actNode);
+    restored.choices = mapChoices(restored.map);
+  }
   restored.screen = 'wipe';
   restored.notice = restored.heroes
     .map((h) => (h.curses.length ? `${h.name} is cursed: ${CURSES[h.curses[h.curses.length - 1]].name}` : h.name))
@@ -399,7 +418,9 @@ export function finishNode(run: Run) {
   run.shop = undefined;
   run.restMode = undefined;
   run.skipRevive = false;
-  run.choices = genChoices(run);
+  run.isNight = computeIsNight(regionId(run), run.actNode);
+  const next = mapChoices(run.map);
+  run.choices = next.length ? next : genChoices(run);
   advance(run);
 }
 
@@ -416,7 +437,7 @@ function completeAct(run: Run) {
   run.wipesThisAct = 0;
   run.rerollTokens += 1;
   if (run.heroes.some((h) => derive(h).legendaries.has('gamblersCoin'))) run.rerollTokens += 1;
-  run.choices = genChoices(run);
+  initActMap(run);
   run.notice = `Act ${run.act}: ${regionName(run)}`;
   log(run, `Act ${run.act} begins: ${regionName(run)}. Curses lifted.`, 'info');
   run.screen = 'hub';

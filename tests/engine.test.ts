@@ -353,3 +353,90 @@ describe('narration', () => {
     expect(hubSegments(run, true)[0].text).toContain('Good place to stop');
   });
 });
+
+import {
+  availableMapNodes,
+  computeIsNight,
+  generateActMap,
+  isNodeRevealed,
+  moveHeroMarker,
+  visionRadius,
+} from '../src/engine/map';
+import { NODES_PER_ACT } from '../src/engine/run';
+
+describe('world map (Phase 3)', () => {
+  it('generates a connected branching DAG ending at the act boss', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const map = generateActMap(new Rng({ rngState: seed }), 1, 'forest', NODES_PER_ACT);
+      expect(map.cols).toBe(NODES_PER_ACT + 1);
+      const bossNodes = map.nodes.filter((n) => n.type === 'boss');
+      expect(bossNodes.length).toBe(1);
+      expect(bossNodes[0].col).toBe(NODES_PER_ACT);
+
+      // Every non-boss node has at least one forward edge.
+      for (const n of map.nodes) {
+        if (n.type !== 'boss') expect(n.next.length).toBeGreaterThanOrEqual(1);
+      }
+
+      // Every node is reachable from column 0.
+      const byId = new Map(map.nodes.map((n) => [n.id, n]));
+      const seen = new Set<string>(map.nodes.filter((n) => n.col === 0).map((n) => n.id));
+      const queue = [...seen];
+      while (queue.length) {
+        const cur = byId.get(queue.shift()!)!;
+        for (const nxt of cur.next) {
+          if (!seen.has(nxt)) {
+            seen.add(nxt);
+            queue.push(nxt);
+          }
+        }
+      }
+      expect(seen.size).toBe(map.nodes.length);
+
+      // Early placement rules and pre-boss rest.
+      expect(map.nodes.filter((n) => n.col < 2 && n.type === 'elite').length).toBe(0);
+      expect(map.nodes.filter((n) => n.col === 0 && n.type === 'rest').length).toBe(0);
+      expect(map.nodes.some((n) => n.col === NODES_PER_ACT - 1 && n.type === 'rest')).toBe(true);
+    }
+  });
+
+  it('applies fog of war with Elf bonus and Frozen North blizzard', () => {
+    const run = setupRun(12); // Ana (human) + Bo (elf)
+    run.regions[0] = 'forest';
+    run.isNight = false;
+    expect(visionRadius(run)).toBe(3);
+
+    // Without an Elf: base 2, blizzard in Frozen North drops to 1.
+    run.heroes[1].race = 'dwarf';
+    expect(visionRadius(run)).toBe(2);
+    run.regions[0] = 'north';
+    run.isNight = true;
+    expect(visionRadius(run)).toBe(1);
+
+    const col0 = run.map!.nodes.find((n) => n.col === 0)!;
+    const col4 = run.map!.nodes.find((n) => n.col === 4)!;
+    const boss = run.map!.nodes.find((n) => n.type === 'boss')!;
+    expect(isNodeRevealed(run, col0)).toBe(true);
+    expect(isNodeRevealed(run, col4)).toBe(false);
+    expect(isNodeRevealed(run, boss)).toBe(true);
+  });
+
+  it('tracks day/night cycle and per-hero split-party markers', () => {
+    expect(computeIsNight('forest', 0)).toBe(false);
+    expect(computeIsNight('forest', 3)).toBe(true);
+    expect(computeIsNight('forest', 6)).toBe(false);
+    expect(computeIsNight('underdark', 0)).toBe(true);
+
+    const run = setupRun(21);
+    const startChoices = availableMapNodes(run.map);
+    expect(startChoices.length).toBeGreaterThanOrEqual(2);
+    chooseNode(run, 0);
+    expect(run.map!.currentNodeId).toBe(startChoices[0].id);
+    expect(run.map!.playerNodes).toEqual({ p1: startChoices[0].id, p2: startChoices[0].id });
+
+    // Split party markers can diverge independently.
+    moveHeroMarker(run.map, 'p2', startChoices[1].id);
+    expect(run.map!.playerNodes.p1).toBe(startChoices[0].id);
+    expect(run.map!.playerNodes.p2).toBe(startChoices[1].id);
+  });
+});

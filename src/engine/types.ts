@@ -307,7 +307,30 @@ export interface EventState {
 export type NodeType = 'fight' | 'elite' | 'event' | 'rest' | 'shop' | 'treasure' | 'boss';
 
 export interface PathNode {
+  id?: string;
   type: NodeType;
+}
+
+export interface MapNode {
+  id: string;
+  col: number;
+  lane: number;
+  /** Normalized vertical position (0..1) for map layout. */
+  y: number;
+  type: NodeType;
+  next: string[];
+  visited?: boolean;
+}
+
+export interface ActMap {
+  act: number;
+  regionId: string;
+  cols: number;
+  nodes: MapNode[];
+  /** Current party node id (null at the start of an act before the first step). */
+  currentNodeId: string | null;
+  /** Per-hero node ids for split-party display (both equal currentNodeId when together). */
+  playerNodes: Record<HeroId, string | null>;
 }
 
 export type Screen =
@@ -364,6 +387,8 @@ export interface Run {
   wipesThisAct: number;
   /** Path choices offered at the hub. */
   choices: PathNode[];
+  /** Procedural branching map for the current act. */
+  map?: ActMap;
   currentNode?: PathNode;
   combat?: CombatState;
   event?: EventState;
