@@ -10,6 +10,7 @@ import { chooseNode, dismissNotice, ensureActMap, NODES_PER_ACT } from '../../en
 import { getMapNode, visionRadius } from '../../engine/map';
 import { initiativeOdds } from '../../engine/combat';
 import { REGIONS } from '../../engine/data/enemies';
+import { COMPANIONS } from '../../engine/data/companions';
 import { useSay } from '../useVoice';
 import { hubSegments } from '../../audio/narrate';
 
@@ -82,6 +83,14 @@ export function Hub() {
               👁 {vision} {vision === 1 ? 'step' : 'steps'}
               {regionId === 'north' && isNight ? ' (Blizzard)' : hasElf ? ' (Elf)' : ''}
             </span>
+            {run.companion && (
+              <span
+                class="badge gold"
+                title={`${COMPANIONS[run.companion.templateId]?.combatDesc ?? ''} ${COMPANIONS[run.companion.templateId]?.outOfCombatDesc ?? ''}`}
+              >
+                {run.companion.icon} {run.companion.name} ({run.companion.roleName} · {run.companion.nodesLeft} left)
+              </span>
+            )}
           </div>
           <div class="tiny muted">
             {region.hazardText}

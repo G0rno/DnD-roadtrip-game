@@ -128,12 +128,54 @@ export type BagEntry = { type: 'item'; item: Item } | { type: 'consumable'; stac
 
 // ---------- Heroes ----------
 
+export type StartingPerkId =
+  | 'veteransBlade'
+  | 'stockedBelt'
+  | 'luckyCharm'
+  | 'fatPurse'
+  | 'scoutsMap'
+  | 'battleReady'
+  | 'secondWind'
+  | 'tinkerer';
+
+export type ChallengeModId = 'toughFoes' | 'scarceRest' | 'noAct1Shop' | 'cursedRoad';
+
+export type CompanionTemplateId = 'sellsword' | 'hedgeWitch' | 'scout' | 'scholar' | 'thief' | 'beast';
+
+export interface ActiveCompanion {
+  templateId: CompanionTemplateId;
+  name: string;
+  roleName: string;
+  icon: string;
+  nodesLeft: number;
+}
+
+export interface CampaignSetup {
+  seed: number;
+  toneId: string;
+  toneLabel: string;
+  setting: string;
+  tone: string;
+  villainId: string;
+  villainName: string;
+  villainTitle: string;
+  villainMotive: string;
+  villainTrait: string;
+  twistId: string;
+  twistName: string;
+  twistDesc: string;
+  regions: string[];
+  lieutenants: { act: number; name: string; title: string }[];
+}
+
 export interface Hero {
   id: HeroId;
   name: string;
   race: RaceId;
   cls: ClassId;
   background: BackgroundId;
+  /** Optional starting perk chosen from unlocked Camp perks. */
+  perk?: StartingPerkId;
   /** Sprite name for the hero's look (cosmetic). */
   look?: string;
   level: number;
@@ -207,6 +249,10 @@ export interface HeroCombat {
   /** Temporary dodge bonus until the hero's next turn. */
   dodgeBuff: number;
   swappedThisTurn: boolean;
+  /** Twinblade Pact: next attack hits a second target after an ally combo. */
+  twinbladeReady?: boolean;
+  /** Mirror Plate: first harmful status each fight is reflected. */
+  mirrorUsed?: boolean;
 }
 
 export type CombatKind = 'normal' | 'elite' | 'boss';
@@ -356,6 +402,7 @@ export interface ShopState {
 
 export interface RunStats {
   fights: number;
+  elitesKilled?: number;
   kills: number;
   bossesKilled: number;
   wipes: number;
@@ -414,6 +461,16 @@ export interface Run {
   scene?: SceneState;
   /** A short fight outro still to be written (shown on the loot screen). */
   pendingOutro?: { kind: CombatKind; enemies: string[]; text?: string };
+  /** Generated campaign premise (tone, villain, twist, lieutenants). */
+  campaign?: CampaignSetup;
+  /** Active temporary companion (travels with the party for 2-4 nodes). */
+  companion?: ActiveCompanion;
+  /** Active Challenge Mode modifiers (unlocked after first victory). */
+  challenges?: ChallengeModId[];
+  /** Tracks which act each hero last used Phoenix Feather's free revive. */
+  phoenixUsedAct?: Partial<Record<HeroId, number>>;
+  /** Tracks the last act where Battle-Ready triggered its full team meter. */
+  battleReadyAct?: number;
 }
 
 // ---------- Story (AI Game Master) ----------

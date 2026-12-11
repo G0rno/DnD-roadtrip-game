@@ -31,7 +31,7 @@ export function addJournal(run: Run, kind: JournalKind, title: string, text: str
 
 // ---------- Event types (GM note catalog) ----------
 
-export type EventType = 'social' | 'puzzle' | 'trap' | 'moral' | 'merchant' | 'shrine' | 'villain' | 'discovery';
+export type EventType = 'social' | 'puzzle' | 'trap' | 'moral' | 'merchant' | 'shrine' | 'villain' | 'discovery' | 'companion';
 
 export const EVENT_TYPES: Record<EventType, { name: string; reward: string; penalty: string; desc: string }> = {
   social: { name: 'Social', reward: 'gold', penalty: 'damage', desc: 'talking past, persuading or intimidating someone' },
@@ -42,6 +42,7 @@ export const EVENT_TYPES: Record<EventType, { name: string; reward: string; pena
   shrine: { name: 'Shrine', reward: 'heal', penalty: 'damage', desc: 'a shrine, altar or holy place offering a blessing' },
   villain: { name: 'Villain encounter', reward: 'xp', penalty: 'damage', desc: "a vision, messenger, ruined village or taunt from the villain or a lieutenant" },
   discovery: { name: 'Discovery', reward: 'item', penalty: 'damage', desc: 'ruins, a hidden cache, a strange landmark' },
+  companion: { name: 'Companion', reward: 'companion', penalty: 'none', desc: 'a traveler asks to join the party for a few nodes' },
 };
 
 /** Picks the event type for a new event; guarantees about 2 villain encounters per act. */
@@ -51,6 +52,7 @@ export function chooseEventType(run: Run): EventType {
   if (beats < 2 && run.actNode >= 2 + beats * 4) return 'villain';
   const r = rng(run);
   const cursed = run.heroes.some((h) => h.curses.length);
+  const needsComp = !run.companion;
   return r.weighted<EventType>([
     ['social', 3],
     ['puzzle', 2],
@@ -59,6 +61,7 @@ export function chooseEventType(run: Run): EventType {
     ['merchant', 1],
     ['shrine', cursed ? 3 : 1],
     ['discovery', 2],
+    ['companion', needsComp ? 2 : 0],
   ]);
 }
 
@@ -76,16 +79,20 @@ function fill(t: string, vars: Record<string, string>) {
 
 export function offlineBible(run: Run): StoryBible {
   const r = new Rng({ rngState: run.seed ^ 0x2f6b });
-  const tone = r.pick(TONES);
-  const v = r.pick(VILLAINS);
-  const names = r.sample(LT_NAMES, 4);
-  const titles = r.sample(LT_TITLES, 4);
+  const c = run.campaign;
+  const tone = c ? { setting: c.setting, tone: c.tone } : r.pick(TONES);
+  const v = c
+    ? { name: c.villainName, title: c.villainTitle, motive: c.villainMotive, trait: c.villainTrait }
+    : r.pick(VILLAINS);
+  const names = c ? c.lieutenants.map((l) => l.name) : r.sample(LT_NAMES, 4);
+  const titles = c ? c.lieutenants.map((l) => l.title) : r.sample(LT_TITLES, 4);
+  const twistLine = c ? ` ${c.twistDesc}` : '';
   return {
     title: `The Road Against ${v.name}`,
     setting: tone.setting,
     tone: tone.tone,
-    world: `${tone.setting}. Word on the road is that ${v.name}, ${v.title}, means ${v.motive}. Four lieutenants hold the lands between you and their stronghold.`,
-    villain: { name: v.name, title: v.title, motive: v.motive, description: `${v.name} is rarely seen, but their mark is everywhere.` },
+    world: `${tone.setting}. Word on the road is that ${v.name}, ${v.title}, means ${v.motive}.${twistLine} Four lieutenants hold the lands between you and their stronghold.`,
+    villain: { name: v.name, title: v.title, motive: v.motive, description: `${v.name} is rarely seen, but their mark is everywhere. ${v.trait}.` },
     lieutenants: run.regions.map((reg, i) => ({
       act: i + 1,
       name: names[i],
@@ -150,10 +157,13 @@ export function offlineEnding(run: Run): string {
 
 /** Turns a hand-written event template into the same shape the AI returns. */
 export function offlineEvent(run: Run, type: string): AiEventDraft {
-  const t = rng(run).pick(EVENTS);
+  const region = run.regions[run.act - 1];
+  const byType = EVENTS.filter((e) => e.type === type && (!e.regions || e.regions.includes(region)));
+  const pool = byType.length ? byType : EVENTS;
+  const t = rng(run).pick(pool);
   return {
-    type,
-    region: run.regions[run.act - 1],
+    type: t.type,
+    region,
     title: t.title,
     text: t.text,
     summary: t.title,

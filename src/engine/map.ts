@@ -1,6 +1,8 @@
 // Procedural branching act map with fog of war and split-party markers.
-import type { ActMap, HeroId, MapNode, NodeType, PathNode, Run } from './types';
+import type { ActMap, ChallengeModId, HeroId, MapNode, NodeType, PathNode, Run } from './types';
 import { Rng } from './rng';
+import { derive } from './character';
+import { COMPANIONS } from './data/companions';
 
 const BASE_WEIGHTS: [NodeType, number][] = [
   ['fight', 46],
@@ -11,25 +13,28 @@ const BASE_WEIGHTS: [NodeType, number][] = [
   ['treasure', 7],
 ];
 
-function weightsFor(col: number, regionId: string, nodesPerAct: number): [NodeType, number][] {
+function weightsFor(col: number, act: number, regionId: string, nodesPerAct: number, challenges?: ChallengeModId[]): [NodeType, number][] {
+  const scarceRest = challenges?.includes('scarceRest') ?? false;
+  const noAct1Shop = act === 1 && (challenges?.includes('noAct1Shop') ?? false);
   return BASE_WEIGHTS
-    .filter(([t]) => !(col < 2 && t === 'elite') && !(col === 0 && t === 'rest'))
+    .filter(([t]) => !(col < 2 && t === 'elite') && !(col === 0 && t === 'rest') && !(noAct1Shop && t === 'shop'))
     .map(([t, w]) => {
       if (t === 'elite' && regionId === 'underdark') return [t, Math.round(w * 1.55)];
+      if (t === 'rest' && scarceRest) return [t, Math.max(2, Math.round(w * 0.45))];
       if (t === 'rest' && col === nodesPerAct - 1) return [t, Math.round(w * 2)];
       return [t, w];
     });
 }
 
 /** Generates a branching DAG for one act: `nodesPerAct` columns plus 1 boss column. */
-export function generateActMap(r: Rng, act: number, regionId: string, nodesPerAct: number): ActMap {
+export function generateActMap(r: Rng, act: number, regionId: string, nodesPerAct: number, challenges?: ChallengeModId[]): ActMap {
   const cols: MapNode[][] = [];
 
   for (let col = 0; col < nodesPerAct; col++) {
     const count = col === 0 ? r.int(2, 3) : r.int(2, 3);
     const colNodes: MapNode[] = [];
     const usedTypes: NodeType[] = [];
-    const weights = weightsFor(col, regionId, nodesPerAct);
+    const weights = weightsFor(col, act, regionId, nodesPerAct, challenges);
 
     for (let lane = 0; lane < count; lane++) {
       let type: NodeType = 'fight';
@@ -58,8 +63,8 @@ export function generateActMap(r: Rng, act: number, regionId: string, nodesPerAc
     if (col < 3 && !colNodes.some((n) => n.type === 'fight')) {
       colNodes[0].type = 'fight';
     }
-    // Guarantee a rest option right before the boss.
-    if (col === nodesPerAct - 1 && !colNodes.some((n) => n.type === 'rest')) {
+    // Guarantee a rest option right before the boss (unless Long March challenge is active).
+    if (col === nodesPerAct - 1 && !challenges?.includes('scarceRest') && !colNodes.some((n) => n.type === 'rest')) {
       colNodes[r.int(0, colNodes.length - 1)].type = 'rest';
     }
     cols.push(colNodes);
@@ -166,12 +171,18 @@ export function moveHeroMarker(map: ActMap | undefined, heroId: HeroId, nodeId: 
  * - Base: 2 steps ahead
  * - Frozen North at night (Blizzard): 1 step ahead
  * - Elf in the party: +1 step ahead
+ * - Pathfinder's Treads legendary: +1 step ahead
+ * - Scout's Map starting perk (Act 1): +1 step ahead
+ * - Scout or Hound companion: +1 step ahead
  */
 export function visionRadius(run: Run): number {
   const region = run.regions[Math.min(run.act, run.regions.length) - 1];
   const base = region === 'north' && run.isNight ? 1 : 2;
   const elfBonus = run.heroes.some((h) => h.race === 'elf') ? 1 : 0;
-  return base + elfBonus;
+  const pathfinderBonus = run.heroes.some((h) => derive(h).legendaries.has('pathfindersTreads')) ? 1 : 0;
+  const scoutPerkBonus = run.act === 1 && run.heroes.some((h) => h.perk === 'scoutsMap') ? 1 : 0;
+  const compBonus = run.companion ? (COMPANIONS[run.companion.templateId]?.visionBonus ?? 0) : 0;
+  return base + elfBonus + pathfinderBonus + scoutPerkBonus + compBonus;
 }
 
 /** Returns true if a node's type is revealed (not shrouded by fog of war). */

@@ -440,3 +440,157 @@ describe('world map (Phase 3)', () => {
     expect(run.map!.playerNodes.p2).toBe(startChoices[1].id);
   });
 });
+
+import { generateCampaign } from '../src/engine/campaign';
+import { LEGENDARIES } from '../src/engine/data/items';
+import { EVENTS } from '../src/engine/data/events';
+import { makeLegendary } from '../src/engine/items';
+import { checkBonus } from '../src/engine/checks';
+import { finishNode, recruitCompanion, rerollCampaign, reviveFree, score } from '../src/engine/run';
+import { calculateRenown, challengeScoreMultiplier } from '../src/engine/meta';
+import { awardMilestone, buyLegendaryBatch, buyStartingPerk, type Meta } from '../src/engine/save';
+import { addStatus, heroAbility } from '../src/engine/combat';
+
+describe('content, companions, campaign & meta (Phase 6)', () => {
+  it('generates deterministic campaigns and feeds them into the offline bible', () => {
+    const a = generateCampaign(101);
+    const b = generateCampaign(101);
+    expect(a).toEqual(b);
+    expect(a.regions.length).toBe(4);
+    expect(new Set(a.regions).size).toBe(4);
+    expect(a.lieutenants.length).toBe(4);
+
+    const run = newRun(1, 101, true);
+    const prevVillain = run.campaign!.villainId;
+    const bible = offlineBible(run);
+    expect(bible.villain.name).toBe(run.campaign!.villainName);
+    expect(bible.lieutenants[0].name).toBe(run.campaign!.lieutenants[0].name);
+
+    rerollCampaign(run, 202);
+    expect(run.seed).toBe(202);
+    expect(run.regions).toEqual(run.campaign!.regions);
+    expect(run.campaign!.seed).toBe(202);
+    void prevVillain;
+  });
+
+  it('recruits companions, applies combat and out-of-combat bonuses, and expires after N nodes', () => {
+    const run = setupRun(55);
+    const baseMind = checkBonus(run, run.heroes[0], 'mind');
+    const baseVision = visionRadius(run);
+
+    recruitCompanion(run, 2, 'scholar');
+    expect(run.companion?.templateId).toBe('scholar');
+    expect(checkBonus(run, run.heroes[0], 'mind')).toBe(baseMind + 2);
+
+    // Scholar exposes an enemy on endPlayerTurn.
+    startCombat(run, 'normal', run.regions[0]);
+    endPlayerTurn(run);
+    expect(run.combat!.enemies.some((e) => e.statuses.some((s) => s.id === 'exposed'))).toBe(true);
+
+    // Scout grants +1 vision radius.
+    recruitCompanion(run, 2, 'scout');
+    expect(visionRadius(run)).toBe(baseVision + 1);
+
+    // Expires after 2 nodes.
+    finishNode(run);
+    expect(run.companion?.nodesLeft).toBe(1);
+    finishNode(run);
+    expect(run.companion).toBeUndefined();
+  });
+
+  it('supports expanded event templates and all 27 signature legendaries', () => {
+    expect(EVENTS.length).toBeGreaterThanOrEqual(20);
+    expect(Object.keys(LEGENDARIES).length).toBe(27);
+
+    const run = setupRun(66);
+    const r = new Rng({ rngState: 66 });
+
+    // Seer's Circlet adds +8% dodge and +10% damage (beyond base light-head stats).
+    const before = derive(run.heroes[0]);
+    const circlet = makeLegendary(r, 'leg1', 'seersCirclet', 1);
+    circlet.affixes = [];
+    run.heroes[0].equipment.head = circlet;
+    const after = derive(run.heroes[0]);
+    expect(after.dodge).toBe(before.dodge + (circlet.base.dodge ?? 0) + 8);
+    expect(after.damagePct).toBe(before.damagePct + 10);
+
+    // Pathfinder's Treads adds +1 vision.
+    const visBefore = visionRadius(run);
+    run.heroes[0].equipment.feet = makeLegendary(r, 'leg2', 'pathfindersTreads', 1);
+    expect(visionRadius(run)).toBe(visBefore + 1);
+
+    // Phoenix Feather revives once per act for free without raising reviveCount.
+    run.heroes[0].equipment.trinket1 = makeLegendary(r, 'leg3', 'phoenixFeather', 1);
+    run.heroes[0].dead = true;
+    run.heroes[0].hp = 0;
+    run.reviveCount = 2;
+    expect(reviveFree(run, 'p1')).toBe(true);
+    expect(revive(run, 'p1', 'free')).toBe(true);
+    expect(run.heroes[0].dead).toBe(false);
+    expect(run.reviveCount).toBe(2);
+    expect(reviveFree(run, 'p1')).toBe(false);
+
+    // Hourglass of Dusk lowers cooldowns by 1 at night.
+    run.heroes[0].equipment.trinket2 = makeLegendary(r, 'leg4', 'hourglassOfDusk', 1);
+    run.isNight = true;
+    startCombat(run, 'normal', run.regions[0]);
+    heroAbility(run, 'p1', 'guard');
+    expect(run.combat!.heroes.p1.cooldowns.guard).toBe(2); // base 3 - 1 at night
+
+    // Bloodstep Greaves heals hero when Bleed ticks on an enemy.
+    run.heroes[0].equipment.legs = makeLegendary(r, 'leg5', 'bloodstepGreaves', 1);
+    run.heroes[0].hp = Math.max(1, run.heroes[0].hp - 15);
+    const hpBeforeBleed = run.heroes[0].hp;
+    addStatus(run.combat!.enemies[0].statuses, 'bleed', 2, 10, 'p1');
+    endPlayerTurn(run);
+    expect(run.heroes[0].hp).toBeGreaterThanOrEqual(hpBeforeBleed);
+  });
+
+  it('tracks meta-progression Renown, Camp unlocks, starting perks, and Challenge Mode', () => {
+    const meta: Meta = {
+      runsStarted: 1,
+      bestDistance: 0,
+      hall: [],
+      renown: 0,
+      totalRenown: 0,
+      milestones: [],
+      unlockedPerks: [],
+      unlockedBatches: [],
+      challengeUnlocked: false,
+    };
+    expect(awardMilestone(meta, 'act1')).toBe(15);
+    expect(awardMilestone(meta, 'act1')).toBe(0); // idempotent
+    expect(awardMilestone(meta, 'ending')).toBe(40);
+    expect(meta.challengeUnlocked).toBe(true);
+    expect(meta.renown).toBe(55);
+
+    expect(buyStartingPerk(meta, 'veteransBlade')).toBe(true);
+    expect(meta.unlockedPerks).toContain('veteransBlade');
+    expect(buyStartingPerk(meta, 'veteransBlade')).toBe(false);
+    expect(meta.renown).toBe(30);
+
+    // Insufficient renown for batch1 (40), succeeds after earning more.
+    expect(buyLegendaryBatch(meta, 'batch1')).toBe(false);
+    meta.renown += 20;
+    expect(buyLegendaryBatch(meta, 'batch1')).toBe(true);
+    expect(meta.unlockedBatches).toContain('batch1');
+
+    // Starting perks + Challenge Mode apply at run start.
+    const run = newRun(1, 77);
+    finishCreation(
+      run,
+      [
+        { name: 'Ana', race: 'human', cls: 'fighter', background: 'soldier', perk: 'veteransBlade' },
+        { name: 'Bo', race: 'elf', cls: 'mage', background: 'scholar', perk: 'tinkerer' },
+      ],
+      ['toughFoes', 'cursedRoad'],
+    );
+    expect(run.heroes[0].equipment.weapon?.rarity).toBe('rare');
+    expect(run.essence).toBe(12);
+    expect(challengeScoreMultiplier(run.challenges)).toBeCloseTo(1.5);
+    run.distance = 10;
+    run.stats.bossesKilled = 1;
+    expect(score(run)).toBe(300); // (100 + 100) * 1.5
+    expect(calculateRenown(run, 'victory')).toBeGreaterThan(50);
+  });
+});

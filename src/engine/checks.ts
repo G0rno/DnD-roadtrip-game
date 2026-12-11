@@ -2,6 +2,7 @@ import type { Rng } from './rng';
 import type { CheckResult, CheckTier, Difficulty, Hero, HeroId, Run, Stat } from './types';
 import { derive } from './character';
 import { curseStrength } from './data/statuses';
+import { COMPANIONS } from './data/companions';
 
 // Skill checks: 2d10 + stat vs a difficulty that scales with distance.
 // Tiers by margin (GM note): great +5 or more (or double 10), success 0..+4, partial -1..-3,
@@ -34,7 +35,10 @@ export function checkBonus(run: Run, hero: Hero, stat: Stat): number {
   if (hero.background === 'criminal' && stat === 'agility') bonus += 2;
   if (hero.background === 'soldier' && stat === 'might') bonus += 2;
   if (hero.curses.includes('shaken')) bonus -= Math.round(2 * curseStrength(d.stats.spirit));
-  void run;
+  if (run.companion) {
+    const comp = COMPANIONS[run.companion.templateId];
+    if (comp?.checkStat === stat && comp.checkBonus) bonus += comp.checkBonus;
+  }
   return bonus;
 }
 

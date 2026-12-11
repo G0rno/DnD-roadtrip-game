@@ -1,7 +1,9 @@
-import type { Run } from './types';
+import type { ChallengeModId, Run, StartingPerkId } from './types';
 import { RUN_VERSION, score } from './run';
 import { initStory } from './story';
 import { CLASSES } from './data/characters';
+import type { LegendaryBatch } from './data/items';
+import { calculateRenown, LEGENDARY_BATCHES, MILESTONES, STARTING_PERKS } from './meta';
 
 // Saves live in localStorage on the iPad: 3 run slots + one meta save.
 // Export/import bundles everything into one JSON file for the Files app.
@@ -19,12 +21,29 @@ export interface HallEntry {
   score: number;
   outcome: 'victory' | 'wipe';
   date: number;
+  villain?: string;
+  setting?: string;
+  challenges?: ChallengeModId[];
 }
+
+export type MilestoneId = 'act1' | 'act2' | 'act3' | 'ending';
 
 export interface Meta {
   runsStarted: number;
   bestDistance: number;
   hall: HallEntry[];
+  /** Unspent Renown currency earned across runs. */
+  renown: number;
+  /** Lifetime Renown earned. */
+  totalRenown: number;
+  /** Completed milestone ids. */
+  milestones: MilestoneId[];
+  /** Unlocked starting perks bought at Camp. */
+  unlockedPerks: StartingPerkId[];
+  /** Unlocked signature legendary batches bought at Camp. */
+  unlockedBatches: Exclude<LegendaryBatch, 'core'>[];
+  /** Challenge Mode unlocked after the first ending. */
+  challengeUnlocked: boolean;
   /** All-time AI spend on this device. */
   aiCost?: { usd: number; calls: number; haikuUsd: number; sonnetUsd: number };
 }
@@ -133,7 +152,17 @@ export function slotSummaries(): SlotSummary[] {
 
 export function loadMeta(): Meta {
   const raw = storage()?.getItem(META_KEY);
-  const base: Meta = { runsStarted: 0, bestDistance: 0, hall: [] };
+  const base: Meta = {
+    runsStarted: 0,
+    bestDistance: 0,
+    hall: [],
+    renown: 0,
+    totalRenown: 0,
+    milestones: [],
+    unlockedPerks: [],
+    unlockedBatches: [],
+    challengeUnlocked: false,
+  };
   if (!raw) return base;
   try {
     return { ...base, ...JSON.parse(raw) };
@@ -150,9 +179,50 @@ export function saveMeta(meta: Meta) {
   }
 }
 
-export function recordRunEnd(run: Run, outcome: 'victory' | 'wipe') {
+export function awardMilestone(meta: Meta, id: MilestoneId): number {
+  if (meta.milestones.includes(id)) return 0;
+  meta.milestones.push(id);
+  const def = MILESTONES.find((m) => m.id === id);
+  const bonus = def?.renownBonus ?? 0;
+  meta.renown += bonus;
+  meta.totalRenown += bonus;
+  if (id === 'ending') meta.challengeUnlocked = true;
+  return bonus;
+}
+
+export function buyStartingPerk(meta: Meta, id: StartingPerkId): boolean {
+  if (meta.unlockedPerks.includes(id)) return false;
+  const perk = STARTING_PERKS[id];
+  if (!perk || meta.renown < perk.cost) return false;
+  meta.renown -= perk.cost;
+  meta.unlockedPerks.push(id);
+  saveMeta(meta);
+  return true;
+}
+
+export function buyLegendaryBatch(meta: Meta, id: Exclude<LegendaryBatch, 'core'>): boolean {
+  if (meta.unlockedBatches.includes(id)) return false;
+  const batch = LEGENDARY_BATCHES[id];
+  if (!batch || meta.renown < batch.cost) return false;
+  meta.renown -= batch.cost;
+  meta.unlockedBatches.push(id);
+  saveMeta(meta);
+  return true;
+}
+
+export function recordRunEnd(run: Run, outcome: 'victory' | 'wipe'): { renownEarned: number; newMilestones: MilestoneId[] } {
   const meta = loadMeta();
   meta.bestDistance = Math.max(meta.bestDistance, run.distance);
+  const renownEarned = calculateRenown(run, outcome);
+  meta.renown += renownEarned;
+  meta.totalRenown += renownEarned;
+
+  const newMilestones: MilestoneId[] = [];
+  if (run.stats.bossesKilled >= 1 && awardMilestone(meta, 'act1') > 0) newMilestones.push('act1');
+  if (run.stats.bossesKilled >= 2 && awardMilestone(meta, 'act2') > 0) newMilestones.push('act2');
+  if (run.stats.bossesKilled >= 3 && awardMilestone(meta, 'act3') > 0) newMilestones.push('act3');
+  if (outcome === 'victory' && awardMilestone(meta, 'ending') > 0) newMilestones.push('ending');
+
   meta.hall.push({
     names: run.heroes.map((h) => h.name).join(' & '),
     classes: run.heroes.map((h) => CLASSES[h.cls].name).join(' + '),
@@ -161,10 +231,14 @@ export function recordRunEnd(run: Run, outcome: 'victory' | 'wipe') {
     score: score(run),
     outcome,
     date: Date.now(),
+    villain: run.campaign ? `${run.campaign.villainName}, ${run.campaign.villainTitle}` : run.story?.bible?.villain.name,
+    setting: run.campaign?.toneLabel ?? run.story?.bible?.setting,
+    challenges: run.challenges?.length ? [...run.challenges] : undefined,
   });
   meta.hall.sort((a, b) => b.score - a.score);
   meta.hall = meta.hall.slice(0, 20);
   saveMeta(meta);
+  return { renownEarned, newMilestones };
 }
 
 export function loadSettings(): Settings {

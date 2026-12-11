@@ -2,6 +2,7 @@ import { useGame } from '../store';
 import { HeroSummary } from '../components/bits';
 import { CURSES } from '../../engine/data/statuses';
 import { dismissNotice, score } from '../../engine/run';
+import { calculateRenown } from '../../engine/meta';
 import { useSay } from '../useVoice';
 import { endSegments, wipeSegments } from '../../audio/narrate';
 
@@ -48,6 +49,7 @@ export function End() {
         {run.heroes.map((h) => h.name).join(' & ')} · {run.distance * 10} leagues · {run.stats.bossesKilled} bosses · {run.stats.kills} kills · {run.stats.wipes} wipes
       </div>
       <div class="banner">Score: {score(run)}</div>
+      <div class="badge gold">⭐ +{calculateRenown(run, win ? 'victory' : 'wipe')} Renown earned — spend it at Camp!</div>
       {win && <div class="small muted">Endless mode (keep going until the party falls) arrives in a later phase.</div>}
       <button class="primary big" onClick={quit}>
         Back to the title

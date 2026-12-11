@@ -1,6 +1,19 @@
 import { useState } from 'preact/hooks';
 import type { Run } from '../../engine/types';
-import { deleteRun, exportBackup, loadMeta, loadRun, restoreBackup, saveMeta, saveRun, slotSummaries, type Settings } from '../../engine/save';
+import {
+  buyLegendaryBatch,
+  buyStartingPerk,
+  deleteRun,
+  exportBackup,
+  loadMeta,
+  loadRun,
+  restoreBackup,
+  saveMeta,
+  saveRun,
+  slotSummaries,
+  type Settings,
+} from '../../engine/save';
+import { LEGENDARY_BATCHES, MILESTONES, STARTING_PERKS, STARTING_PERK_IDS } from '../../engine/meta';
 import { newRun } from '../../engine/run';
 import { Modal } from '../components/bits';
 
@@ -16,6 +29,7 @@ export function Title({ onOpen, settings, setSettings, toast, openSettings }: Pr
   const [, refresh] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
   const [showHall, setShowHall] = useState(false);
+  const [showCamp, setShowCamp] = useState(false);
   const slots = slotSummaries();
   const meta = loadMeta();
 
@@ -89,6 +103,9 @@ export function Title({ onOpen, settings, setSettings, toast, openSettings }: Pr
       </div>
 
       <div class="row wrap" style={{ justifyContent: 'center' }}>
+        <button onClick={() => setShowCamp(true)}>
+          ⛺ Camp {meta.renown > 0 ? `(${meta.renown} Renown)` : ''}
+        </button>
         <button onClick={() => setShowHall(true)}>🏆 Hall of fame</button>
         <button onClick={openSettings}>⚙️ Settings and API key</button>
         <button onClick={() => exportBackup().then(toast)}>💾 Export backup</button>
@@ -102,7 +119,7 @@ export function Title({ onOpen, settings, setSettings, toast, openSettings }: Pr
           🌙 Night mode {settings.nightMode ? 'on' : 'off'}
         </button>
       </div>
-      <div class="tiny dim">Saves stay on this iPad. Export a backup to the Files app now and then. · v0.5 (Phase 5: voice narration)</div>
+      <div class="tiny dim">Saves stay on this iPad. Export a backup to the Files app now and then. · v0.6 (Phase 6: content, camp &amp; campaign generator)</div>
 
       {confirmDelete !== null && (
         <Modal title={`Delete slot ${confirmDelete}?`} onClose={() => setConfirmDelete(null)}>
@@ -123,21 +140,135 @@ export function Title({ onOpen, settings, setSettings, toast, openSettings }: Pr
         </Modal>
       )}
 
+      {showCamp && (
+        <Modal title="⛺ Camp — Meta-Progression" onClose={() => setShowCamp(false)}>
+          <div class="row spread wrap">
+            <span class="badge gold">⭐ Renown: {meta.renown}</span>
+            <span class="small muted">
+              Lifetime: {meta.totalRenown} · Challenge Mode: {meta.challengeUnlocked ? 'Unlocked' : 'Beat a run to unlock'}
+            </span>
+          </div>
+
+          <div class="col scroll" style={{ maxHeight: '62vh', gap: '12px' }}>
+            <div>
+              <h3>Starting Perks (pick 1 per hero at run start)</h3>
+              <div class="grid2" style={{ marginTop: '6px' }}>
+                {STARTING_PERK_IDS.map((id) => {
+                  const p = STARTING_PERKS[id];
+                  const owned = meta.unlockedPerks.includes(id);
+                  const canBuy = !owned && meta.renown >= p.cost;
+                  return (
+                    <div key={id} class={`card col ${owned ? 'selected' : ''}`} style={{ gap: '4px' }}>
+                      <div class="row spread">
+                        <strong>
+                          {p.icon} {p.name}
+                        </strong>
+                        {owned ? (
+                          <span class="badge gold">Unlocked</span>
+                        ) : (
+                          <button
+                            class="small primary"
+                            disabled={!canBuy}
+                            onClick={() => {
+                              if (buyStartingPerk(meta, id)) {
+                                toast(`Unlocked ${p.name}!`);
+                                refresh((v) => v + 1);
+                              }
+                            }}
+                          >
+                            {p.cost} ⭐
+                          </button>
+                        )}
+                      </div>
+                      <div class="small muted">{p.desc}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <h3>Signature Legendary Packs</h3>
+              <div class="grid2" style={{ marginTop: '6px' }}>
+                {(['batch1', 'batch2'] as const).map((id) => {
+                  const b = LEGENDARY_BATCHES[id];
+                  const owned = meta.unlockedBatches.includes(id);
+                  const canBuy = !owned && meta.renown >= b.cost;
+                  return (
+                    <div key={id} class={`card col ${owned ? 'selected' : ''}`} style={{ gap: '4px' }}>
+                      <div class="row spread">
+                        <strong>✨ {b.name}</strong>
+                        {owned ? (
+                          <span class="badge gold">Unlocked</span>
+                        ) : (
+                          <button
+                            class="small primary"
+                            disabled={!canBuy}
+                            onClick={() => {
+                              if (buyLegendaryBatch(meta, id)) {
+                                toast(`Unlocked ${b.name}!`);
+                                refresh((v) => v + 1);
+                              }
+                            }}
+                          >
+                            {b.cost} ⭐
+                          </button>
+                        )}
+                      </div>
+                      <div class="small muted">{b.desc}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <h3>Milestones</h3>
+              <div class="col" style={{ gap: '4px', marginTop: '6px' }}>
+                {MILESTONES.map((m) => {
+                  const done = meta.milestones.includes(m.id);
+                  return (
+                    <div key={m.id} class="card row spread small">
+                      <span>
+                        {done ? '✅' : '⬜'} <strong>{m.label}</strong>
+                      </span>
+                      <span class="muted">{m.reward}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {showHall && (
         <Modal title="Hall of fame" onClose={() => setShowHall(false)}>
-          <div class="small muted">
-            Runs started: {meta.runsStarted} · Furthest: {meta.bestDistance * 10} leagues
+          <div class="row wrap small muted" style={{ gap: '10px' }}>
+            <span>Runs: {meta.runsStarted}</span>
+            <span>Furthest: {meta.bestDistance * 10} leagues</span>
+            <span>Victories: {meta.hall.filter((h) => h.outcome === 'victory').length}</span>
+            <span>Most bosses: {meta.hall.reduce((m, h) => Math.max(m, h.bosses), 0)}</span>
           </div>
           <div class="col scroll" style={{ maxHeight: '60vh' }}>
             {meta.hall.length === 0 && <div class="muted">No finished runs yet.</div>}
             {meta.hall.map((h, i) => (
-              <div class="card row spread">
-                <span>
-                  #{i + 1} {h.names} <span class="muted small">({h.classes})</span>
-                </span>
-                <span class="small">
-                  {h.outcome === 'victory' ? '👑' : '💀'} {h.distance * 10} leagues · {h.bosses} bosses · {h.score} pts
-                </span>
+              <div key={i} class="card col" style={{ gap: '2px' }}>
+                <div class="row spread">
+                  <span>
+                    #{i + 1} <strong>{h.names}</strong> <span class="muted small">({h.classes})</span>
+                  </span>
+                  <span class="small">
+                    {h.outcome === 'victory' ? '👑' : '💀'} {h.distance * 10} leagues · {h.bosses} bosses · {h.score} pts
+                  </span>
+                </div>
+                {(h.villain || h.setting) && (
+                  <div class="tiny muted">
+                    {h.setting ? `${h.setting} · ` : ''}
+                    {h.villain ? `vs ${h.villain}` : ''}
+                    {h.challenges?.length ? ` · ${h.challenges.length} challenge(s)` : ''}
+                  </div>
+                )}
               </div>
             ))}
           </div>
