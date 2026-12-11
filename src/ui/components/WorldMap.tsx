@@ -6,12 +6,12 @@ import { NODE_INFO } from './bits';
 import { Icon, nodeIconName } from './Icons';
 import { Portrait } from './Portrait';
 
-const COL_STEP = 112;
-const START_X = 44;
-const FIRST_COL_X = 128;
-const PAD_RIGHT = 72;
-const MAP_H = 264;
-const PAD_Y = 44;
+const COL_STEP = 94;
+const START_X = 36;
+const FIRST_COL_X = 104;
+const PAD_RIGHT = 64;
+const MAP_H = 360;
+const PAD_Y = 48;
 
 const REGION_TINT: Record<string, string> = {
   forest: 'radial-gradient(ellipse at 30% 25%, rgba(62, 118, 66, 0.22), transparent 65%), radial-gradient(ellipse at 80% 80%, rgba(34, 72, 46, 0.2), transparent 60%)',

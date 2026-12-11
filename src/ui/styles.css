@@ -1264,9 +1264,11 @@ textarea {
 .wmap-wrap {
   position: relative;
   flex: 1;
-  min-height: 220px;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
   overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1279,8 +1281,8 @@ textarea {
 }
 .wmap-canvas {
   position: relative;
-  min-height: 100%;
-  margin: 0 auto;
+  flex-shrink: 0;
+  margin: auto;
 }
 .wmap-svg {
   position: absolute;
